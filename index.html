@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Deploy #348 - Seguranca: login Supabase (e-mail e senha) antes de sincronizar; requisicoes usam o token da sessao, nao a chave anon -->
+<!-- Deploy #349 - Seguranca: login Supabase (e-mail e senha) antes de sincronizar; requisicoes usam o token da sessao, nao a chave anon -->
 <script>
 (function(){
   const _set = Storage.prototype.setItem;
@@ -9792,6 +9792,15 @@ function importarRelacaoVendasHtml(input){
       const txtLimpo=txt.replace(/<[^>]+>/g,' ').replace(/\s+/g,' ');
       const reCupom=/(\d{2}\/\d{2}\/\d{4})\s+\d{2}:\d{2}[^]*?(\d{1,3}(?:\.\d{3})*,\d{2})(?!\d)(?=\s+\d{5}|\s+Total|\s+Emitido|$)/g;
       let m;
+      // #349: leitura linha a linha (TXT). Pega o cupom que abre pagina e as formas de pagamento divididas.
+      var msfLin=txt.replace(/<[^>]+>/g,' ').split(/\r?\n/),msfCur=null,msfQtd=0;
+      msfLin.forEach(function(l){
+        var a=l.match(/(\d{2}\/\d{2}\/\d{4})\s+\d{2}:\d{2}\s.*?(\d{1,3}(?:\.\d{3})*,\d{2})\s*$/);
+        if(a){var v=parseFloat(a[2].replace(/\./g,'').replace(',','.'));if(isNaN(v)||v<=0||v>9999){msfCur=null;return;}var p=a[1].split('/'),iso=p[2]+'-'+p[1]+'-'+p[0];if(!byDay[iso])byDay[iso]={total:0,qtd:0};byDay[iso].total+=v;byDay[iso].qtd++;msfCur=iso;msfQtd++;return;}
+        var b=l.match(/^\s{30,}[A-Za-z][^\d]*?(\d{1,3}(?:\.\d{3})*,\d{2})\s*$/);
+        if(b&&msfCur&&!/Total/i.test(l)){var v2=parseFloat(b[1].replace(/\./g,'').replace(',','.'));if(!isNaN(v2)&&v2>0)byDay[msfCur].total+=v2;}
+      });
+      if(msfQtd===0)
       while((m=reCupom.exec(txtLimpo))!==null){
         const val=parseFloat(m[2].replace(/\./g,'').replace(',','.'));
         if(isNaN(val)||val<=0||val>9999)continue;
