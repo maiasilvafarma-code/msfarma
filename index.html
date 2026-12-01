@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Deploy #349 - Seguranca: login Supabase (e-mail e senha) antes de sincronizar; requisicoes usam o token da sessao, nao a chave anon -->
+<!-- Deploy #350 - Seguranca: login Supabase (e-mail e senha) antes de sincronizar; requisicoes usam o token da sessao, nao a chave anon -->
 <script>
 (function(){
   const _set = Storage.prototype.setItem;
@@ -11963,7 +11963,8 @@ function importarCurvaAbcXls(file){
   reader.onload=function(e){
     try{
       if(typeof XLSX==='undefined'){showToast('Biblioteca XLS não carregada','red');return;}
-      const wb=XLSX.read(e.target.result,{type:'array'});
+      // #350: XLS do INFARMA as vezes vem com o envelope OLE quebrado; plano B le o fluxo BIFF direto
+      let wb;try{wb=XLSX.read(e.target.result,{type:'array'});}catch(errOle){wb=XLSX.read(new Uint8Array(e.target.result).subarray(512),{type:'array'});}
       const ws=wb.Sheets[wb.SheetNames[0]];
       const rows=XLSX.utils.sheet_to_json(ws,{header:1,defval:''});
       // Detectar período na linha 2
