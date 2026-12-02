@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Deploy #351 - Contencao LGPD: dados reais removidos do codigo (semente da folha, semente financeira e telas pre-renderizadas) -->
+<!-- Deploy #352 - Minimizacao LGPD: campo CPF removido da Folha (cadastro, edicao, holerite); carga e gravacao descartam cpf -->
 <script>
 (function(){
   const _set = Storage.prototype.setItem;
@@ -6597,9 +6597,13 @@ let folha=[];
 
 function loadFolha(){
   try{folha=JSON.parse(localStorage.getItem(FOLHA_KEY)||'[]');}catch(e){folha=[];}
+  // Deploy #352 (LGPD): descarta cpf em memoria; so regrava se havia CPF preenchido (ex.: backup antigo restaurado).
+  var _cpfPreenchido=false;
+  folha.forEach(function(x){if(x&&Object.prototype.hasOwnProperty.call(x,"cpf")){if(x.cpf){_cpfPreenchido=true;}delete x.cpf;}});
+  if(_cpfPreenchido){saveFolha();console.log("[LGPD] CPF removido da folha local");}
   // Deploy #351: semente da folha removida (LGPD). Folha vazia aqui = a nuvem repoe.
 }
-function saveFolha(){localStorage.setItem(FOLHA_KEY,JSON.stringify(folha));}
+function saveFolha(){localStorage.setItem(FOLHA_KEY,JSON.stringify(folha,function(k,v){return k==="cpf"?undefined:v;}));} // Deploy #352: CPF nunca e gravado
 function loadFolhaHist(){try{return JSON.parse(localStorage.getItem(FOLHA_HIST_KEY)||'[]');}catch(e){return[];}}
 function saveFolhaHist(h){localStorage.setItem(FOLHA_HIST_KEY,JSON.stringify(h));}
 
@@ -7069,7 +7073,7 @@ function verHolerite(histId){
   const hist=loadFolhaHist();
   const h=hist.find(function(x){return x.id===histId;});
   if(!h)return;
-  const f=folha.find(function(x){return x.id===h.funcId;})||{admissao:'',cpf:''};
+  const f=folha.find(function(x){return x.id===h.funcId;})||{admissao:''};
   document.getElementById('modal-area').innerHTML=`
     <div class="modal-overlay" onclick="closeModal(event)">
       <div class="modal-box" onclick="event.stopPropagation()" style="max-width:500px;font-family:monospace">
@@ -7080,7 +7084,6 @@ function verHolerite(histId){
         <div class="modal-body">
           <div style="background:var(--surface2);border-radius:var(--r);padding:12px;margin-bottom:12px;font-size:12px">
             <div style="display:flex;justify-content:space-between"><span>Cargo:</span><strong>${f.cargo||'—'}</strong></div>
-            <div style="display:flex;justify-content:space-between"><span>CPF:</span><strong>${f.cpf||'—'}</strong></div>
             <div style="display:flex;justify-content:space-between"><span>Admissão:</span><strong>${f.admissao?fmtDate(f.admissao):'—'}</strong></div>
           </div>
           <table style="width:100%;font-size:13px;border-collapse:collapse">
@@ -7143,7 +7146,6 @@ function openAddFunc(){
             <div class="field"><label>Admissão</label><input type="date" id="fn-adm"></div>
           </div>
           <div class="fg fg-2" style="margin-bottom:10px">
-            <div class="field"><label>CPF</label><input type="text" id="fn-cpf" placeholder="000.000.000-00"></div>
             <div class="field"><label>VT mensal (R$)</label><input type="number" id="fn-vt" value="0" step="0.01" min="0"></div>
                         <div class="field"><label>VA mensal (R$)</label><input type="number" id="fn-va" value="0" step="0.01" min="0"></div><div class="field"><label>Salário família (R$)</label><input type="number" id="fn-salfam" value="0" step="0.01" min="0"></div><div class="field" style="align-items:center;display:flex;gap:8px;padding-top:4px"><input type="checkbox" id="fn-isentofgts" style="width:16px;height:16px"><label for="fn-isentofgts" style="margin:0">Isento de FGTS</label></div>
           </div>
@@ -7176,14 +7178,14 @@ function saveFunc(){
   const peric=parseFloat(document.getElementById('fn-peric')?.value)||0;
   const inssAliq=parseFloat(document.getElementById('fn-inss')?.value)||0;
   const admissao=document.getElementById('fn-adm')?.value||'';
-  const cpf=document.getElementById('fn-cpf').value.trim();
+  
   const vt=parseFloat(document.getElementById('fn-vt').value)||0;
       const va=parseFloat(document.getElementById('fn-va').value)||0;
         const salFam=parseFloat(document.getElementById('fn-salfam')?.value)||0;
         const isentoFgts=document.getElementById('fn-isentofgts')?.checked||false;
   if(!nome||!salarioBase){showToast('Preencha nome e salário.','yellow');return;}
   const obsFunc=document.getElementById('fn-obs')?.value.trim()||'';
-  folha.push({id:Date.now(),nome,cargo,tipo,salarioBase,feriadoVal:dom,obs:obsFunc,periculosidade:peric,inssAliq,admissao,cpf,vt,va,salFam,isentoFgts,ativo:true});
+  folha.push({id:Date.now(),nome,cargo,tipo,salarioBase,feriadoVal:dom,obs:obsFunc,periculosidade:peric,inssAliq,admissao,vt,va,salFam,isentoFgts,ativo:true});
   saveFolha();closeModal();renderFolha();
   showToast('✓ '+nome+' adicionado(a)!','green');
 }
@@ -7217,7 +7219,6 @@ function editFunc(id){
             <div class="field"><label>Admissão</label><input type="date" id="ef-adm" value="${f.admissao||''}"></div>
           </div>
           <div class="fg fg-2" style="margin-bottom:10px">
-            <div class="field"><label>CPF</label><input type="text" id="ef-cpf" value="${f.cpf||''}"></div>
             <div class="field"><label>VT mensal (R$)</label><input type="number" id="ef-vt" value="${f.vt||0}" step="0.01"></div>
                         <div class="field"><label>VA mensal (R$)</label><input type="number" id="ef-va" value="${f.va||0}" step="0.01"></div><div class="field"><label>Salário família (R$)</label><input type="number" id="ef-salfam" value="${f.salFam||0}" step="0.01" min="0"></div><div class="field" style="align-items:center;display:flex;gap:8px;padding-top:4px"><input type="checkbox" id="ef-isentofgts" ${f.isentoFgts?'checked':''} style="width:16px;height:16px"><label for="ef-isentofgts" style="margin:0">Isento de FGTS</label></div>
           </div>
@@ -7245,7 +7246,7 @@ function updateFunc(id){
   f.periculosidade=parseFloat(document.getElementById('ef-peric').value)||0;
   f.inssAliq=parseFloat(document.getElementById('ef-inss').value)||0;
   f.admissao=document.getElementById('ef-adm').value||'';
-  f.cpf=document.getElementById('ef-cpf').value.trim();
+  
   f.vt=parseFloat(document.getElementById('ef-vt').value)||0;
       f.va=parseFloat(document.getElementById('ef-va').value)||0;
         f.salFam=parseFloat(document.getElementById('ef-salfam')?.value)||0;
