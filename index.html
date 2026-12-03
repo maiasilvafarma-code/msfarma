@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Deploy #352 - Minimizacao LGPD: campo CPF removido da Folha (cadastro, edicao, holerite); carga e gravacao descartam cpf -->
+<!-- Deploy #353 (CANDIDATO A1s.1, nao publicado) - AUD-FIN-002 Deploy A1 simplificado: backup seguro com salvamento confirmado, restauracao de backup DESATIVADA em todas as rotas, sem guarda de sessao, filtro de credenciais/CPF no envio, Sair / Sair de todos -->
 <script>
 (function(){
   const _set = Storage.prototype.setItem;
@@ -169,24 +169,8 @@
       return await _push.apply(this, arguments);
     };
   };
-  window.msfarmaBackupAuto = function(){
-    const hoje = new Date().toISOString().slice(0, 10);
-    const ult = localStorage.getItem("msfarma-backup-auto");
-    if (ult === hoje) return;
-    const dias = ult ? (new Date(hoje) - new Date(ult)) / 86400000 : 999;
-    if (dias < 7) return;
-    const dump = {};
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      dump[k] = localStorage.getItem(k);
-    }
-    const b = new Blob([JSON.stringify(dump)], { type: "application/json" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(b);
-    a.download = "msfarma-backup-" + hoje + ".json";
-    a.click();
-    try { localStorage.setItem("msfarma-backup-auto", hoje); } catch (e) {}
-  };
+  // Deploy A1 (AUD-FIN-002): automatico silencioso DESLIGADO. O aviso semanal abre o painel depois do PIN.
+  window.msfarmaBackupAuto = function(){ return false; };
   window.addEventListener("load", function(){
     setTimeout(async function(){
       try { await window.msfarmaCarregarBig(); } catch(e){ console.log("erro carregar big:",e); }
@@ -195,6 +179,415 @@
       window.msfarmaBackupAuto();
       setInterval(window.msfarmaMedidor, 30000);
     }, 2500);
+  });
+})();
+</script>
+<script id="msf-seg-a1">
+// ===== Deploy A1 SIMPLIFICADO (A1s, AUD-FIN-002): backup seguro com salvamento confirmado e integridade validada,
+// restauracao de backup DESATIVADA em todas as rotas (fica para etapa posterior), sem guarda de sessao,
+// filtro de credenciais/CPF no envio a nuvem, Sair / Sair de todos com a validade real do token.
+// Nao altera chaves operacionais, nao manipula sessoes, nao muda a integracao com o MS Cotacao.
+(function(){
+  "use strict";
+  var SEG = window.MSF_SEG = {};
+  SEG.FORMATO = "msfarma-backup-seguro";
+  SEG.VERSAO = "3";
+  SEG.DEPLOY = "353-A1s-candidato";
+  SEG.PERMITIDAS = ["farmacia-fin-v2","farmacia-caixa-v1","farmacia-boletos-previstos","farmacia-folha-v3","farmacia-folha-hist-v1","farmacia-folha-v1","farmacia-pronampe-v1","farmacia-entregas-v1","farmacia-dividas-v1","farmacia-meta","farmacia-meta-dia","farmacia-capital-giro","farmacia-limite-dia","farmacia-reserva-dia5","farmacia-lembrete-infarma","farmacia-fornecedores-extra","farmacia-inventario","farmacia-abc-produtos","farmacia-margem-produtos","farmacia-conciliacao-bancaria","farmacia-conciliacao-sicoob","farmacia-entrada-produtos","farmacia-faturamento-bairro","farmacia-faturamento-bairro-hist","farmacia-last-backup","msfarma-clientes","msfarma-fatur-dia","msfarma-fat-hist","msfarma-abc-hist","msfarma-resumo-vendas","msfarma-meta-cli","msfarma-saldo-atual","msfarma-saldo-sicoob","msfarma-cheque-esp","msfarma-agenda-marcacoes","msfarma-agenda-apagados","msfarma-fixas-v1","msfarma-uso-continuo","msfarma-emprestimos-pagas","msfarma-ultima-import-vendas","msfarma-ultima-import-abc","ms-farma-clean-v5","msfarma-resumo-hist","msfarma-estoque-checklist","msfarma-agenda-freio","msfarma-fat-view","msfarma-contatos-google","farmacia-inventario-fisico","msfarma-clientes-hist"];
+  SEG.GRANDES = ["msfarma-contatos-google","farmacia-inventario-fisico","msfarma-clientes-hist"];
+  SEG.FOLHA = ["farmacia-folha-v3","farmacia-folha-v1","farmacia-folha-hist-v1"];
+  SEG.OBRIGATORIAS = ["farmacia-fin-v2","farmacia-caixa-v1","farmacia-folha-v3"];
+  SEG.PESSOAIS = ["msfarma-clientes","msfarma-clientes-hist","msfarma-contatos-google","farmacia-folha-v3","farmacia-folha-v1","farmacia-folha-hist-v1","farmacia-entregas-v1","msfarma-uso-continuo","msfarma-agenda-marcacoes"];
+  SEG.PROIBIDAS = ["msfarma-auth-sessao","msfarma-pin-hash","msfarma-pin-tentativas","msfarma-pin-bloqueio","msfarma-sync-fp","farmacia-device-name","farmacia-last-pull-ts","farmacia-conflito-ignorado-ts","farmacia-ultimo-backup","msfarma-backup-auto","msfarma-caixa-marco","ms-ultimo-backup","ms-ultimo-ofx-lembrete","ms-ultima-entrega","ms-ultima-folha","ms-ultimo-faturamento","msfarma-restauracao-estado","msfarma-restauracao-pacote","msfarma-restauracao-anterior","msfarma-anthropic-key","msfarma-backup-ultimo","msfarma-sync-ultimo","msfarma-restauracao-sombra","msfarma-restauracao-sessao","msfarma-restauracao-externas"];
+  SEG.ULTIMO_KEY = "msfarma-backup-ultimo";
+  var DIA = /^\d{4}-\d{2}-\d{2}/;
+  // Regras por modulo (AC-A-12). "bloqueia": impede a restauracao da chave. "registro": conta anomalias por registro (alerta).
+  SEG.ESTRUTURA = {
+    "farmacia-fin-v2": { tipos: ["objeto"], listas: ["nf","boletos","entradas","saidas"], registro: {
+      nf: { id: "presente", val: "numero" }, boletos: { id: "presente", val: "numero", due: "data" },
+      entradas: { id: "presente", val: "numero", date: "data" }, saidas: { id: "presente", val: "numero", date: "data" } } },
+    "farmacia-caixa-v1": { tipos: ["lista","objeto"], registroLista: { data: "data" } },
+    "farmacia-folha-v3": { tipos: ["lista"], registroLista: { id: "presente", nome: "texto" } },
+    "farmacia-folha-v1": { tipos: ["lista","objeto"] },
+    "farmacia-folha-hist-v1": { tipos: ["lista"] },
+    "farmacia-dividas-v1": { tipos: ["lista"], registroLista: { id: "presente", saldo: "numero" } },
+    "farmacia-entregas-v1": { tipos: ["lista"] },
+    "farmacia-pronampe-v1": { tipos: ["objeto","nulo"] },
+    "farmacia-boletos-previstos": { tipos: ["objeto"] },
+    "farmacia-conciliacao-bancaria": { tipos: ["objeto"] },
+    "farmacia-conciliacao-sicoob": { tipos: ["objeto"] },
+    "msfarma-fatur-dia": { tipos: ["objeto","nulo"] },
+    "msfarma-emprestimos-pagas": { tipos: ["objeto"] },
+    "msfarma-saldo-atual": { tipos: ["numero"] },
+    "msfarma-saldo-sicoob": { tipos: ["numero"] },
+    "msfarma-cheque-esp": { tipos: ["numero"] },
+    "msfarma-clientes-hist": { tipos: ["objeto","lista"] },
+    "msfarma-contatos-google": { tipos: ["objeto","lista"] },
+    "farmacia-inventario-fisico": { tipos: ["objeto","lista"] }
+  };
+  var MONEY = /^(valor|value|val|total|liquido|saldo|vlr|vl|preco|custo|valPago)$/i;
+
+  // ---------- utilitarios ----------
+  SEG.classe = function(k){
+    k = String(k);
+    if (SEG.PERMITIDAS.indexOf(k) > -1 || k.indexOf("pron-cl-") === 0) return "PERMITIDA";
+    if (SEG.PROIBIDAS.indexOf(k) > -1 || k.indexOf("sb-") === 0 || k.indexOf("hist:") === 0) return "PROIBIDA";
+    return "DESCONHECIDA";
+  };
+  SEG.canon = function canon(v){
+    if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
+    if (v && typeof v === "object") return "{" + Object.keys(v).sort().map(function(k){ return JSON.stringify(k) + ":" + canon(v[k]); }).join(",") + "}";
+    return JSON.stringify(v === undefined ? null : v);
+  };
+  SEG.sha = async function(s){
+    var b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(s)));
+    return Array.from(new Uint8Array(b)).map(function(x){ return x.toString(16).padStart(2, "0"); }).join("");
+  };
+  SEG.semCpf = function semCpf(o){
+    if (Array.isArray(o)) return o.map(semCpf);
+    if (o && typeof o === "object") { var n = {}; Object.keys(o).forEach(function(k){ if (!/cpf/i.test(k)) n[k] = semCpf(o[k]); }); return n; }
+    return o;
+  };
+  function cpfValido(d){
+    if (!/^\d{11}$/.test(d) || /^(\d)\1{10}$/.test(d)) return false;
+    var t = 0, i, r;
+    for (i = 0; i < 9; i++) t += +d[i] * (10 - i);
+    r = (t * 10) % 11; if (r === 10) r = 0; if (r !== +d[9]) return false;
+    t = 0; for (i = 0; i < 10; i++) t += +d[i] * (11 - i);
+    r = (t * 10) % 11; if (r === 10) r = 0; return r === +d[10];
+  }
+  SEG.contarCpf = function(txt){
+    var o = { cpf_formatado: 0, cpf_por_campo: 0, candidatos_sem_contexto: 0 }, m;
+    if (typeof txt !== "string" || !txt) return o;
+    var re = /(?<![\d.\-\/])(\d{3}\.\d{3}\.\d{3}-\d{2}|\d{11})(?![\d.\-\/])/g;
+    while ((m = re.exec(txt))) { if (cpfValido(m[1].replace(/\D/g, ""))) { if (m[1].indexOf(".") > -1) o.cpf_formatado++; else o.candidatos_sem_contexto++; } }
+    var rc = /"([A-Za-z_]*cpf[A-Za-z_]*|documento|doc)"\s*:\s*(?:"([^"]*)"|(\d+))/gi;
+    while ((m = rc.exec(txt))) { var dig = String(m[2] !== undefined ? m[2] : m[3]).replace(/\D/g, ""); if (dig.length >= 11) o.cpf_por_campo++; }
+    return o;
+  };
+  SEG.temCredencial = function(txt){
+    if (typeof txt !== "string" || !txt) return "";
+    if (/"(access_token|refresh_token|provider_token|provider_refresh_token)"\s*:/i.test(txt)) return "campo de sessao";
+    if (/eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}/.test(txt)) return "padrao JWT";
+    if (/"[^"]*pin[^"]*"\s*:\s*"[0-9a-f]{64}"/i.test(txt)) return "hash de PIN";
+    if (/sk-ant-[A-Za-z0-9_\-]{20,}/.test(txt)) return "chave de API (Anthropic)";
+    if (/sb_secret_[A-Za-z0-9_\-]{10,}/.test(txt)) return "chave secreta (Supabase)";
+    if (/(ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})/.test(txt)) return "token (GitHub)";
+    return "";
+  };
+  SEG.tipoDe = function(v){ return Array.isArray(v) ? "lista" : v === null ? "nulo" : typeof v === "object" ? "objeto" : typeof v === "number" ? "numero" : typeof v === "boolean" ? "booleano" : "texto"; };
+  function numero(v){
+    if (typeof v === "number") return isFinite(v) ? { n: v, k: "num" } : { k: "inv" };
+    if (typeof v !== "string") return { k: "inv" };
+    var s = v.trim().replace(/^R\$\s*/, "");
+    if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(s) || /^-?\d+,\d+$/.test(s)) return { n: parseFloat(s.replace(/\./g, "").replace(",", ".")), k: "txt" };
+    if (/^-?\d+(\.\d+)?$/.test(s)) return { n: parseFloat(s), k: "txt" };
+    return { k: "inv" };
+  }
+  function listas(obj, caminho, prof, out){
+    if (prof > 3 || !obj || typeof obj !== "object") return;
+    if (Array.isArray(obj)) { out.push({ caminho: caminho, arr: obj }); return; }
+    Object.keys(obj).forEach(function(k){ listas(obj[k], caminho + "." + k, prof + 1, out); });
+  }
+  function confere(regra, x){
+    var falhas = [];
+    Object.keys(regra).forEach(function(c){
+      var v = x[c], r = regra[c];
+      if (r === "presente" && (v === undefined || v === null || v === "")) falhas.push(c + " ausente");
+      if (r === "numero" && !(typeof v === "number" && isFinite(v)) && numero(v).k === "inv") falhas.push(c + " nao numerico");
+      if (r === "data" && !(typeof v === "string" && DIA.test(v))) falhas.push(c + " sem data AAAA-MM-DD");
+      if (r === "texto" && typeof v !== "string") falhas.push(c + " nao e texto");
+    });
+    return falhas;
+  }
+  // Validacao por modulo. Devolve { bloqueia: [...], alertas: [...] }
+  SEG.validar = function(k, parsed, ehTexto){
+    var regra = SEG.ESTRUTURA[k], out = { bloqueia: [], alertas: [] };
+    if (!regra) return out;
+    if (ehTexto) { out.bloqueia.push("conteudo nao e JSON"); return out; }
+    var t = SEG.tipoDe(parsed);
+    if (regra.tipos.indexOf(t) < 0) { out.bloqueia.push("tipo " + t + ", esperado " + regra.tipos.join("/")); return out; }
+    (regra.listas || []).forEach(function(L){
+      if (!Array.isArray(parsed[L])) out.bloqueia.push("lista " + L + " ausente ou invalida");
+      else if (parsed[L].some(function(x){ return !x || typeof x !== "object" || Array.isArray(x); })) out.bloqueia.push("lista " + L + " com registro que nao e objeto");
+    });
+    function porLista(nome, arr, rr){
+      var cont = {}, ids = {}, dup = 0;
+      arr.forEach(function(x){
+        if (!x || typeof x !== "object") return;
+        confere(rr, x).forEach(function(f){ cont[f] = (cont[f] || 0) + 1; });
+        if (x.id !== undefined && x.id !== null) { var s = String(x.id); if (ids[s]) dup++; ids[s] = 1; }
+      });
+      Object.keys(cont).forEach(function(f){ out.alertas.push(k + (nome ? "." + nome : "") + ": " + cont[f] + " registro(s) com " + f); });
+      if (dup) out.alertas.push(k + (nome ? "." + nome : "") + ": " + dup + " id(s) repetido(s)");
+    }
+    if (regra.registro) Object.keys(regra.registro).forEach(function(L){ if (Array.isArray(parsed[L])) porLista(L, parsed[L], regra.registro[L]); });
+    if (regra.registroLista) { var arr = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.dias) ? parsed.dias : []); porLista("", arr, regra.registroLista); }
+    return out;
+  };
+  SEG.manifesto = async function(dados, parsed){
+    var man = [], tot = [];
+    var ks = Object.keys(dados).sort();
+    for (var i = 0; i < ks.length; i++) {
+      var k = ks[i], p = parsed[k], tipo = p === undefined ? "texto-nao-json" : SEG.tipoDe(p);
+      man.push({ chave: k, tipo: tipo, bytes: dados[k].length, sha256_bruto: await SEG.sha(dados[k]), sha256_canonico: p === undefined ? "" : await SEG.sha(SEG.canon(p)) });
+      if (p === undefined || !p || typeof p !== "object") continue;
+      var ls = []; listas(p, k, 0, ls);
+      for (var j = 0; j < ls.length; j++) {
+        var L = ls[j];
+        var ids = L.arr.map(function(x){ return x && x.id !== undefined && x.id !== null ? String(x.id) : ""; }).filter(Boolean).sort();
+        man.push({ chave: k, lista: L.caminho, registros: L.arr.length, com_id: ids.length, ids_unicos: new Set(ids).size, sha256_ids: ids.length ? await SEG.sha(ids.join("\n")) : "" });
+        var campos = {};
+        L.arr.forEach(function(x){
+          if (!x || typeof x !== "object" || Array.isArray(x)) return;
+          Object.keys(x).forEach(function(c){
+            if (!MONEY.test(c) || x[c] === null || x[c] === undefined || x[c] === "") return;
+            var r = numero(x[c]); var t = campos[c] || (campos[c] = { soma: 0, numeros: 0, textos_convertidos: 0, invalidos: 0 });
+            if (r.k === "inv") t.invalidos++; else { t.soma += r.n; if (r.k === "num") t.numeros++; else t.textos_convertidos++; }
+          });
+        });
+        Object.keys(campos).sort().forEach(function(c){ var t = campos[c]; tot.push({ chave: k, lista: L.caminho, campo: c, soma: Math.round(t.soma * 100) / 100, numeros: t.numeros, textos_convertidos: t.textos_convertidos, invalidos: t.invalidos }); });
+      }
+    }
+    return { manifesto: man, totais: tot };
+  };
+  SEG.lerIdbDireto = async function(nomes){
+    if (indexedDB.databases) { var dbs = await indexedDB.databases(); if (!dbs.some(function(d){ return d.name === "msfarma-big"; })) return { ausente: true }; }
+    var db = await new Promise(function(ok, err){
+      var rq = indexedDB.open("msfarma-big");
+      rq.onupgradeneeded = function(e){ e.target.transaction.abort(); };
+      rq.onsuccess = function(e){ ok(e.target.result); };
+      rq.onerror = function(e){ err(e.target.error || new Error("base inexistente")); };
+      rq.onblocked = function(){ err(new Error("IndexedDB bloqueado")); };
+    });
+    try {
+      if (!db.objectStoreNames.contains("dados")) return { ausente: true };
+      var out = {};
+      for (var i = 0; i < nomes.length; i++) {
+        var k = nomes[i];
+        out[k] = await new Promise(function(ok, err){ var r = db.transaction("dados", "readonly").objectStore("dados").get(k); r.onsuccess = function(){ ok(r.result === undefined ? null : r.result); }; r.onerror = function(){ err(r.error); }; });
+      }
+      return { dados: out };
+    } finally { db.close(); }
+  };
+  function lsCru(){
+    var f = document.createElement("iframe"); f.style.display = "none"; document.body.appendChild(f);
+    try {
+      var L = f.contentWindow.localStorage, out = {};
+      for (var i = 0; i < L.length; i++) { var k = L.key(i); out[k] = L.getItem(k); }
+      return out;
+    } finally { f.remove(); }
+  }
+  function hojeLocal(){ var d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+  function esc(s){ return String(s === undefined || s === null ? "" : s).replace(/[&<>"]/g, function(c){ return { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c]; }); }
+  function toast(msg, cor){ try { if (typeof showToast === "function") showToast(msg, cor || "green"); } catch (e) {} }
+
+  // ---------- captura consistente (AC-A-13) ----------
+  async function capturaUnica(){
+    var ls = lsCru();
+    var idb = await SEG.lerIdbDireto(SEG.GRANDES);
+    return { ls: ls, idb: idb };
+  }
+  async function assinatura(c){
+    var ls = c.ls, partes = Object.keys(ls).filter(function(k){ return SEG.classe(k) === "PERMITIDA"; }).sort().map(function(k){ return k + "=" + ls[k]; });
+    if (!c.idb.ausente) SEG.GRANDES.forEach(function(k){ var v = c.idb.dados[k]; partes.push(k + "=" + (v === null ? "" : (typeof v === "string" ? v : JSON.stringify(v)))); });
+    return await SEG.sha(partes.join("\u0000"));
+  }
+  SEG.capturar = async function(){
+    for (var t = 0; t < 3; t++) {
+      var a = await capturaUnica(); var b = await capturaUnica();
+      if ((await assinatura(a)) === (await assinatura(b))) return a;
+    }
+    throw new Error("os dados mudaram durante a leitura (sistema em uso). Tente de novo com a loja parada.");
+  };
+
+  // ---------- BACKUP SEGURO ----------
+  // Cobertura (COMPLETO/INCOMPLETO) e independente da ausencia de bases na origem (alerta separado).
+  SEG.coletar = async function(){
+      var problemas = [], ausentes = [], alertas = [], dados = {}, fora = [];
+      var cap;
+      try { cap = await SEG.capturar(); } catch (e) { return { interrompido: (e && e.message) || "falha na leitura" }; }
+      Object.keys(cap.ls).forEach(function(k){
+        if (SEG.GRANDES.indexOf(k) > -1) return;
+        if (SEG.classe(k) === "PERMITIDA") dados[k] = cap.ls[k]; else fora.push(k);
+      });
+      var obrigAusentes = SEG.OBRIGATORIAS.filter(function(k){ return dados[k] === undefined; });
+      obrigAusentes.forEach(function(k){ problemas.push("chave obrigatoria ausente: " + k); });
+      if (cap.idb.ausente) ausentes.push("base IndexedDB msfarma-big");
+      else SEG.GRANDES.forEach(function(k){ var v = cap.idb.dados[k]; if (v === null) ausentes.push(k); else dados[k] = typeof v === "string" ? v : JSON.stringify(v); });
+      var parsed = {};
+      var ks = Object.keys(dados);
+      for (var i = 0; i < ks.length; i++) {
+        var k = ks[i];
+        try { parsed[k] = JSON.parse(dados[k]); }
+        catch (e) {
+          if (SEG.FOLHA.indexOf(k) > -1 || SEG.OBRIGATORIAS.indexOf(k) > -1 || SEG.GRANDES.indexOf(k) > -1) return { interrompido: "conteudo ilegivel em " + k };
+          parsed[k] = undefined;
+        }
+      }
+      var cpfRemovido = 0;
+      SEG.FOLHA.forEach(function(k){
+        if (parsed[k] === undefined) return;
+        var s = JSON.stringify(SEG.semCpf(parsed[k]));
+        if (s !== JSON.stringify(parsed[k])) cpfRemovido++;
+        dados[k] = s; parsed[k] = JSON.parse(s);
+      });
+      var barradas = [], cpfPorChave = [];
+      Object.keys(dados).forEach(function(k){
+        var cred = SEG.temCredencial(dados[k]);
+        if (cred) { barradas.push(k + " (" + cred + ")"); delete dados[k]; delete parsed[k]; return; }
+        var c = SEG.contarCpf(dados[k]);
+        if (c.cpf_formatado || c.cpf_por_campo || c.candidatos_sem_contexto) cpfPorChave.push(Object.assign({ chave: k }, c));
+        var v = SEG.validar(k, parsed[k], parsed[k] === undefined);
+        v.bloqueia.forEach(function(x){ alertas.push("estrutura divergente em " + k + ": " + x); });
+        v.alertas.forEach(function(x){ alertas.push(x); });
+      });
+      if (barradas.length) problemas.push("fora do backup por padrao de credencial (continuam no sistema): " + barradas.join(", "));
+      cpfPorChave.forEach(function(c){ if (c.cpf_formatado || c.cpf_por_campo) alertas.push("possivel CPF em " + c.chave + " (so contagem)"); });
+      var mt = await SEG.manifesto(dados, parsed);
+      var cobertura = problemas.length ? "INCOMPLETO" : "COMPLETO";
+      var pessoais = Object.keys(dados).filter(function(k){ return SEG.PESSOAIS.indexOf(k) > -1; }).sort();
+      // DEC-A1-01: cobertura dos dados existentes != integridade do arquivo != integridade do acervo operacional
+      var acervo = ausentes.length ? "INCOMPLETO: bases ausentes na origem (" + ausentes.join(", ") + "). PEND-FIN-004 continua aberta." : "sem bases ausentes detectadas neste aparelho (nao comprova a integridade historica)";
+      var meta = { formato: SEG.FORMATO, versao: SEG.VERSAO, deploy: SEG.DEPLOY, gerado_em: new Date().toISOString(), cobertura: cobertura, cobertura_dados_existentes: cobertura, integridade_acervo: acervo, integridade_arquivo: "conferida pelo SHA-256 do arquivo inteiro (registrado no aparelho) e pelo manifesto por chave", status: cobertura, problemas: problemas, ausentes_na_origem: ausentes, alertas: alertas,
+        credenciais: "nao contem (login, sessao, PIN e tokens ficam fora)", dados_pessoais: pessoais.length ? "CONTEM dados pessoais: " + pessoais.join(", ") : "nao identificados",
+        obrigatorias_ausentes: obrigAusentes, barradas: barradas,
+        nao_incluidas: fora.sort(), cpf_contagem: cpfPorChave, cpf_removido_folha: cpfRemovido, manifesto: mt.manifesto, totais_monetarios: mt.totais };
+      var pacote = Object.assign({ _backup_data: meta.gerado_em, _versao: SEG.VERSAO, _meta: meta }, dados);
+      var texto = JSON.stringify(pacote);
+      return { pacote: pacote, texto: texto, sha: await SEG.sha(texto), dados: dados, meta: meta, cobertura: cobertura };
+  };
+  // Salvar com confirmacao (AC-A-05 / CA-A1-05): SOLICITADO -> SALVO_CONFIRMADO -> INTEGRIDADE_VALIDADA
+  SEG.registrarUltimo = function(info){ try { localStorage.setItem(SEG.ULTIMO_KEY, JSON.stringify(info)); } catch (e) {} };
+  SEG.lerUltimo = function(){ try { return JSON.parse(localStorage.getItem(SEG.ULTIMO_KEY) || "null"); } catch (e) { return null; } };
+  SEG.nomeArquivo = function(cobertura, sufixo){ return "msfarma-backup-seguro-" + hojeLocal() + (cobertura === "INCOMPLETO" ? "-INCOMPLETO" : "") + (sufixo ? "-" + sufixo : "") + ".json"; };
+  // op: { sufixo, finalidade: "rotina" | "anterior" | "consulta" }. Deve ser chamada a partir de um clique (gesto do usuario).
+  SEG.salvarBackup = async function(op){
+    op = op || {};
+    var handle = null, viaPicker = typeof window.showSaveFilePicker === "function";
+    if (viaPicker) {
+      try { handle = await window.showSaveFilePicker({ suggestedName: SEG.nomeArquivo("COMPLETO", op.sufixo), types: [{ description: "Backup MS Farma", accept: { "application/json": [".json"] } }] }); }
+      catch (e) { if (e && e.name === "AbortError") return { etapa: "CANCELADO" }; viaPicker = false; }
+    }
+    var r = await SEG.coletar();
+    if (r.interrompido) { alert("BACKUP NAO GERADO: " + r.interrompido + ". Nada foi salvo."); return { etapa: "FALHOU", motivo: r.interrompido }; }
+    var info = { em: new Date().toISOString(), finalidade: op.finalidade || "rotina", cobertura: r.cobertura, integridade_acervo: r.meta.integridade_acervo, ausentes_na_origem: r.meta.ausentes_na_origem, barradas: r.meta.barradas.length, obrigatorias_ausentes: r.meta.obrigatorias_ausentes, sha256: r.sha, bytes: r.texto.length, etapa: "SOLICITADO", nome: SEG.nomeArquivo(r.cobertura, op.sufixo) };
+    if (viaPicker && handle) {
+      try {
+        var w = await handle.createWritable(); await w.write(new Blob([r.texto], { type: "application/json" })); await w.close();
+        info.etapa = "SALVO_CONFIRMADO"; info.nome = handle.name || info.nome;
+        var volta = await (await handle.getFile()).text();
+        if ((await SEG.sha(volta)) === r.sha) info.etapa = "INTEGRIDADE_VALIDADA"; else info.erro = "o arquivo salvo difere do gerado";
+      } catch (e) { info.erro = "falha ao gravar o arquivo: " + (e && e.message); }
+    } else {
+      var url = URL.createObjectURL(new Blob([r.texto], { type: "application/json" }));
+      var a = document.createElement("a"); a.href = url; a.download = info.nome; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function(){ URL.revokeObjectURL(url); }, 30000);
+      SEG._pendenteValidacao = { sha: r.sha, info: info, op: op };
+    }
+    SEG.finalizarRegistro(info, op);
+    r.info = info;
+    return r;
+  };
+  SEG.finalizarRegistro = function(info, op){
+    SEG.registrarUltimo(info);
+    var ok = info.etapa === "INTEGRIDADE_VALIDADA";
+    if (ok && info.cobertura === "COMPLETO" && (op.finalidade || "rotina") === "rotina") {
+      try { localStorage.setItem("farmacia-last-backup", Date.now().toString()); } catch (e) {}
+      try { localStorage.setItem("msfarma-backup-auto", new Date().toISOString().slice(0, 10)); } catch (e) {}
+    }
+  };
+  // Validacao manual (aparelhos sem seletor de arquivo do Chrome): escolher o arquivo salvo
+  SEG.validarArquivoSalvo = async function(texto, nome){
+    var p = SEG._pendenteValidacao; if (!p) return { ok: false, motivo: "nada para validar" };
+    var ok = (await SEG.sha(texto)) === p.sha;
+    p.info.etapa = ok ? "INTEGRIDADE_VALIDADA" : "SOLICITADO"; if (!ok) p.info.erro = "o arquivo escolhido difere do gerado"; else { p.info.nome = nome || p.info.nome; delete p.info.erro; }
+    SEG.finalizarRegistro(p.info, p.op);
+    if (ok) SEG._pendenteValidacao = null;
+    return { ok: ok, info: p.info };
+  };
+  SEG.verificarAutomatico = function(){
+    var ultimo = parseInt(localStorage.getItem("farmacia-last-backup") || "0", 10) || 0;
+    if ((Date.now() - ultimo) / 86400000 < 7) return;
+    setTimeout(function(){ SEG.abrirPainel("Ja faz " + (ultimo ? Math.floor((Date.now() - ultimo) / 86400000) + " dia(s)" : "tempo") + " sem backup validado. Use o botao abaixo."); }, 2500);
+  };
+
+  // ---------- RESTAURACAO: DESATIVADA NESTA VERSAO (A1s) ----------
+  // Nenhuma rota do sistema grava chaves a partir de um arquivo de backup. A restauracao avancada fica para etapa posterior.
+  SEG.RESTAURACAO_ATIVA = false;
+  SEG.MSG_RESTAURACAO = "RESTAURACAO DE BACKUP DESATIVADA NESTA VERSAO\n\nPor seguranca, o sistema nao restaura arquivos de backup por enquanto.\nO backup seguro continua funcionando normalmente: faca e guarde seus backups.\n\nSe precisar recuperar dados, nao apague nada e chame o Claude: a recuperacao sera assistida.\n\nNada foi alterado.";
+  SEG.restaurarArquivo = function(){ alert(SEG.MSG_RESTAURACAO); return false; };
+  SEG.syncBloqueado = function(){ return false; };
+  // ---------- TELAS ----------
+  function overlay(id, html, z){
+    var d = document.getElementById(id); if (d) d.remove();
+    d = document.createElement("div"); d.id = id;
+    d.style.cssText = "position:fixed;inset:0;background:rgba(10,10,12,.96);z-index:" + (z || 99990) + ";display:flex;align-items:flex-start;justify-content:center;padding:16px;overflow-y:auto";
+    d.innerHTML = `<div style="background:#1c1c20;border:1px solid #333;border-radius:14px;padding:20px;width:100%;max-width:640px;color:#eee;font-family:inherit;font-size:14px;margin:auto">${html}</div>`;
+    (document.body || document.documentElement).appendChild(d);
+    return d;
+  }
+  var BTN = "display:block;width:100%;min-height:42px;margin-top:8px;border:none;border-radius:8px;font-size:14px;font-weight:700;cursor:pointer;color:#fff;padding:8px 12px";
+  function textoUltimo(){
+    var u = SEG.lerUltimo(); if (!u) return "Nenhum backup seguro registrado neste aparelho.";
+    var et = { SOLICITADO: "download pedido, salvamento NAO confirmado", SALVO_CONFIRMADO: "salvo, integridade nao conferida", INTEGRIDADE_VALIDADA: "salvo e integridade validada" }[u.etapa] || u.etapa;
+    // DEC-A1-01: quatro informacoes separadas
+    return "Ultimo backup: " + new Date(u.em).toLocaleString("pt-BR")
+      + "\nCobertura dos dados existentes: " + u.cobertura
+      + "\nIntegridade do arquivo salvo: " + et
+      + "\nIntegridade do acervo: " + (u.integridade_acervo || (u.ausentes_na_origem && u.ausentes_na_origem.length ? "INCOMPLETO" : "sem bases ausentes detectadas"))
+      + (u.ausentes_na_origem && u.ausentes_na_origem.length ? "\nBases ausentes na origem: " + u.ausentes_na_origem.join(", ") : "")
+      + (u.erro ? "\n" + u.erro : "");
+  }
+  SEG.abrirPainel = function(aviso){
+    var html = `<div style="font-size:18px;font-weight:700;margin-bottom:6px">Backup e acesso</div>`
+      + (aviso ? `<div style="color:#f59e0b;font-size:13px;margin-bottom:8px">${esc(aviso)}</div>` : "")
+      + `<div style="color:#999;font-size:12px;margin-bottom:10px;white-space:pre-line">${esc(textoUltimo())}</div>`
+      + `<button style="${BTN};background:#1a6b3c" onclick="msfSegBaixarBackup()">Fazer backup seguro</button>`
+      + (SEG._pendenteValidacao ? `<button style="${BTN};background:#92400e" onclick="msfSegValidarBackup()">Validar o arquivo salvo</button>` : "")
+      + `<div style="color:#f59e0b;font-size:12px;margin-top:8px">Restauracao de backup desativada nesta versao (fica para uma etapa posterior). Se precisar recuperar dados, nao apague nada e chame o Claude.</div>`
+      + `<div style="color:#999;font-size:12px;margin:14px 0 2px">Acesso</div>`
+      + `<button style="${BTN};background:#2c2c32" onclick="msfSair()">Sair deste aparelho</button>`
+      + `<button style="${BTN};background:#7f1d1d" onclick="msfSairTodos()">Sair de todos os aparelhos</button>`
+      + `<button style="${BTN};background:transparent;border:1px solid #444" onclick="msfSegFecharPainel()">Fechar</button>`
+      + `<div style="color:#777;font-size:11px;margin-top:10px">O backup NAO tem credenciais (login, sessao, PIN, tokens), mas TEM dados pessoais e financeiros (clientes, contatos, folha sem CPF). Guarde so neste PC; para tirar do PC, RAR com senha.</div>`;
+    overlay("msf-seg-painel", html, 99980);
+  };
+  SEG.fecharPainel = function(){ var d = document.getElementById("msf-seg-painel"); if (d) d.remove(); SEG._plano = null; };
+  function escolherArquivo(cb){
+    var input = document.createElement("input"); input.type = "file"; input.accept = ".json";
+    input.onchange = function(e){ var file = e.target.files[0]; if (!file) return; var reader = new FileReader(); reader.onload = function(ev){ cb(String(ev.target.result), file.name); }; reader.readAsText(file); };
+    input.click();
+  }
+  SEG.baixarBackupUI = async function(){
+    var r = await SEG.salvarBackup({ finalidade: "rotina" });
+    if (r && r.info) {
+      if (r.info.etapa === "INTEGRIDADE_VALIDADA") toast("Backup salvo e validado (" + r.info.cobertura + ")", r.info.cobertura === "COMPLETO" ? "green" : "yellow");
+      else if (r.info.etapa === "SOLICITADO") alert("Download pedido. Para confirmar que o arquivo foi salvo inteiro, clique em \"Validar o arquivo salvo\" e escolha o arquivo baixado.");
+      else alert("Backup NAO validado: " + (r.info.erro || r.info.etapa));
+    }
+    SEG.abrirPainel();
+  };
+  SEG.validarBackupUI = function(){ escolherArquivo(async function(t, n){ var v = await SEG.validarArquivoSalvo(t, n); alert(v.ok ? "Arquivo conferido: integridade validada." : "O arquivo escolhido NAO confere com o backup gerado."); SEG.abrirPainel(); }); };
+  // Filtro final antes de enviar a nuvem (camada 5)
+  SEG.filtrarEnvio = function(k, val){
+    var v = val;
+    if (SEG.FOLHA.indexOf(k) > -1) { try { var p = JSON.parse(val); v = JSON.stringify(SEG.semCpf(p)); } catch (e) {} }
+    var cred = SEG.temCredencial(v); if (cred) return { ok: false, motivo: "credencial (" + cred + ")" };
+    var c = SEG.contarCpf(v); if (c.cpf_formatado || c.cpf_por_campo) return { ok: false, motivo: "possivel CPF" };
+    return { ok: true, valor: v, cpfRemovido: v !== val };
+  };
+
+  // ---------- funcoes globais para onclick (sem argumentos, sem aspas) ----------
+  window.msfSegBaixarBackup = function(){ SEG.baixarBackupUI(); };
+  window.msfSegValidarBackup = function(){ SEG.validarBackupUI(); };
+  window.msfSegRestaurarArquivo = function(){ SEG.restaurarArquivo(); };
+  window.msfSegFecharPainel = function(){ SEG.fecharPainel(); };
+
+  document.addEventListener("DOMContentLoaded", function(){
+    // AC-A1-05 / DEC-A1-10: contencao embutida. Se um dia o codigo voltar ao #352, o backup automatico silencioso dele
+    // (que baixa todas as chaves, com sessao e PIN) so dispararia 7 dias depois da ultima abertura do A1s.
+    try { var h = new Date().toISOString().slice(0, 10); if (localStorage.getItem("msfarma-backup-auto") !== h) localStorage.setItem("msfarma-backup-auto", h); } catch (e) {}
   });
 })();
 </script>
@@ -2716,8 +3109,12 @@ function importJSONFile(file){
   if(!file)return;
   const reader=new FileReader();
   reader.onload=function(e){
+    const _antesImport=JSON.stringify(D);
     try{
-      const raw=JSON.parse(e.target.result);
+      const _txt=String(e.target.result||"");
+      const _cred=window.MSF_SEG?window.MSF_SEG.temCredencial(_txt):"";
+      if(_cred){showToast("Arquivo recusado: contem dado de login ou credencial ("+_cred+"). Nada foi importado.","red");return;}
+      const raw=JSON.parse(_txt);
       const result=parseImportData(raw);
       save();renderAll();
       closeModal();
@@ -2731,6 +3128,7 @@ function importJSONFile(file){
       if(total>0)showToast(`✓ Importado: ${msg.join(' · ')}`, 'green');
       else showToast('Nenhum dado novo encontrado no arquivo.','yellow');
     }catch(ex){
+      D=JSON.parse(_antesImport);
       showToast('Erro ao ler o arquivo. Verifique se é um .json válido.','red');
     }
   };
@@ -2832,7 +3230,7 @@ function exportCSV(){
 }
 
 function exportJSON(){
-  registrarBackup();
+  // Deploy A1s (AUD-FIN-002): exportacao parcial (so lancamentos) nao conta como backup validado
   const blob=new Blob([JSON.stringify(D,null,2)],{type:'application/json'});
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`farmacia-backup-${today()}.json`;a.click();
   showToast('✓ Backup JSON exportado com sucesso!','green');
@@ -9997,40 +10395,10 @@ function backupGerarNome() {
   return 'msfarma-backup-' + data + '.json';
 }
 
-function backupColetar() {
-  // Deploy #334: salva TODAS as chaves (antes eram so 5)
-  const dados = { _backup_data: new Date().toISOString(), _versao: "2.0" };
-  for (let i = 0; i < localStorage.length; i++) {
-    const k = localStorage.key(i);
-    if (k) dados[k] = localStorage.getItem(k);
-  }
-  (window.MSF_BIG || []).forEach(function(k){
-    if (window.MSF_CACHE && window.MSF_CACHE[k] !== undefined) dados[k] = window.MSF_CACHE[k];
-  });
-  return dados;
-}
+// Deploy A1 (AUD-FIN-002): rotas antigas (todas as chaves, com sessao e PIN) desativadas; tudo passa pelo MSF_SEG.
+function backupColetar() { throw new Error("backupColetar desativado (AUD-FIN-002). Use MSF_SEG.salvarBackup."); }
 
-function backupDownload(mostrarAlerta) {
-  const dados = backupColetar();
-  const json = JSON.stringify(dados, null, 2);
-  const blob = new Blob([json], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = backupGerarNome();
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
-  localStorage.setItem(BACKUP_KEY, Date.now().toString());
-  if (mostrarAlerta) {
-    if (typeof showToast === 'function') {
-      showToast('✅ Backup salvo com sucesso!', 'green');
-    } else {
-      alert('✅ Backup salvo! Guarde o arquivo em local seguro.');
-    }
-  }
-}
+function backupDownload(mostrarAlerta) { return window.MSF_SEG.baixarBackupUI(); }
 
 
 function showToast(msg,type){var el=document.createElement('div');var colors={green:'var(--green-dim)',red:'var(--red-dim)',yellow:'var(--yellow-dim)'};var borders={green:'var(--green-border)',red:'var(--red-border)',yellow:'var(--yellow-border)'};var texts={green:'var(--green)',red:'var(--red)',yellow:'var(--yellow)'};el.style.cssText='position:fixed;bottom:24px;right:24px;background:'+colors[type||'green']+';border:1px solid '+borders[type||'green']+';color:'+texts[type||'green']+';padding:12px 20px;border-radius:8px;font-size:14px;font-weight:600;z-index:9999;max-width:400px;box-shadow:0 8px 32px rgba(0,0,0,.4)';el.textContent=msg;document.body.appendChild(el);setTimeout(function(){el.remove();},4000);}
@@ -10113,23 +10481,9 @@ function importarCurvaAbcXls(file){
   };
   reader.readAsArrayBuffer(file);
 }
-function backupVerificarAutomatico() {
-  const ultimo = parseInt(localStorage.getItem(BACKUP_KEY) || '0');
-  const diasPassados = (Date.now() - ultimo) / (1000 * 60 * 60 * 24);
-  if (diasPassados >= BACKUP_INTERVALO_DIAS) {
-    setTimeout(() => {
-      const fazer = window.confirm(
-        '💾 BACKUP AUTOMÁTICO — MS FARMA\n\n' +
-        'Já faz ' + Math.floor(diasPassados) + ' dia(s) sem backup.\n\n' +
-        'Deseja baixar o backup agora?\n' +
-        '(Recomendado — protege seus dados financeiros)'
-      );
-      if (fazer) backupDownload(true);
-    }, 3000);
-  }
-}
+function backupVerificarAutomatico() { window.MSF_SEG.verificarAutomatico(); }
 
-window.backupManual = function() { backupDownload(true); };
+window.backupManual = function() { window.MSF_SEG.abrirPainel(); };
 // ============================================================
 //  FIM BACKUP AUTOMÁTICO
 // ============================================================
@@ -10137,27 +10491,8 @@ window.backupManual = function() { backupDownload(true); };
 // SISTEMA DE RESTAURACAO DE BACKUP
 // ============================================================
 window.restaurarBackup = function() {
-  var input = document.createElement('input');
-  input.type = 'file';
-  input.accept = '.json';
-  input.onchange = function(e) {
-    var file = e.target.files[0];
-    if (!file) return;
-    var reader = new FileReader();
-    reader.onload = function(ev) {
-      try {
-        var dados = JSON.parse(ev.target.result);
-        if (!dados || typeof dados !== 'object') { alert('Arquivo invalido!'); return; }
-        var ok = window.confirm('RESTAURAR BACKUP - MS FARMA\n\nArquivo: ' + file.name + '\n\nATENCAO: Os dados atuais serao substituidos.\n\nDeseja continuar?');
-        if (!ok) return;
-        Object.keys(dados).forEach(function(k) { localStorage.setItem(k, typeof dados[k] === 'string' ? dados[k] : JSON.stringify(dados[k])); });
-        alert('Backup restaurado! A pagina sera recarregada.');
-        location.reload();
-      } catch(err) { alert('Erro ao ler o arquivo de backup.'); }
-    };
-    reader.readAsText(file);
-  };
-  input.click();
+  // Deploy A1s (AUD-FIN-002): restauracao de backup DESATIVADA nesta versao. Nada e gravado a partir de arquivo.
+  return window.MSF_SEG.restaurarArquivo();
 };
 // FIM SISTEMA DE RESTAURACAO
   // ============================================================
@@ -10172,7 +10507,7 @@ window.backupUltimaData = function() {
   return dt.toLocaleDateString('pt-BR') + ' as ' + dt.toLocaleTimeString('pt-BR', {hour:'2-digit',minute:'2-digit'});
 };
   var _bkOrig = window.backupDownload;
-window.backupDownload = function(m) { window.backupRegistrarData(); if (_bkOrig) _bkOrig(m); };
+window.backupDownload = function(m) { if (_bkOrig) return _bkOrig(m); };  // Deploy A1s: a data so e marcada pelo backup validado
 window.confirmarApagar = function(msg, cb) { var ok = window.confirm('Tem certeza?\n\n' + (msg || 'Esta acao nao pode ser desfeita.')); if (ok && cb) cb(); return ok; };
 // FIM CONFIRMACAO E DATA BACKUP
 // ============================================================
@@ -10374,7 +10709,43 @@ const _origRenderSaidas = typeof renderSaidas === 'function' ? renderSaidas : nu
       location.reload();
     }catch(e){ if(msg){ msg.style.color = '#ef4444'; msg.textContent = 'Sem conexao. Tente de novo.'; } }
   };
-  window.msfSair = function(){ localStorage.removeItem(MSF_AUTH_KEY); location.reload(); };
+  // Deploy A1 (AUD-FIN-002): encerra a sessao no servidor e informa a validade real do token ja emitido
+  function msfValidadeToken(){
+    try{ const s = msfSessao(); const p = JSON.parse(atob(s.access_token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+      return { exp: p.exp ? p.exp * 1000 : null, minutos: (p.exp && p.iat) ? Math.round((p.exp - p.iat) / 60) : null };
+    }catch(e){ return { exp: null, minutos: null }; }
+  }
+  function msfAvisoToken(v){
+    const quando = v.exp ? new Date(v.exp).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "a expiracao";
+    return "ATENCAO: o token de acesso ja emitido continua valido ate expirar" + String.fromCharCode(10) + "- neste aparelho: ate " + quando + String.fromCharCode(10) + "- validade configurada no servidor: " + (v.minutos ? v.minutos + " min" : "nao identificada") + " (em outros aparelhos, ate esse prazo depois da ultima renovacao de cada um)." + String.fromCharCode(10) + "A renovacao ja fica recusada pelo servidor.";
+  }
+  async function msfLogoutServidor(scope){
+    if(!msfSessao()) return { ok:false, motivo:"sem sessao neste aparelho" };
+    const tok = await msfTok();
+    if(!tok) return { ok:false, motivo:"sessao ja invalida no servidor" };
+    const v = msfValidadeToken();
+    try{
+      const r = await fetch(SUPA_URL + "/auth/v1/logout?scope=" + scope, { method:"POST", headers:{ "apikey": SUPA_KEY, "Authorization": "Bearer " + tok } });
+      return { ok: r.ok, status: r.status, motivo: r.ok ? "" : "servidor respondeu " + r.status, validade: v };
+    }catch(e){ return { ok:false, motivo:"sem conexao", validade: v }; }
+  }
+  window.msfSair = async function(){
+    if(!confirm("Sair deste aparelho?" + String.fromCharCode(10,10) + "Os dados da farmacia continuam neste PC. Para entrar de novo sera pedido e-mail e senha.")) return false;
+    const r = await msfLogoutServidor("local");
+    localStorage.removeItem(MSF_AUTH_KEY);
+    alert((r.ok ? "Sessao encerrada neste aparelho e no servidor." : "Sessao apagada neste aparelho. O servidor NAO confirmou (" + r.motivo + "). Quando houver conexao, use Sair de todos os aparelhos.") + (r.validade ? String.fromCharCode(10,10) + msfAvisoToken(r.validade) : ""));
+    location.reload();
+    return r.ok;
+  };
+  window.msfSairTodos = async function(){
+    if(!confirm("SAIR DE TODOS OS APARELHOS" + String.fromCharCode(10,10) + "Encerra TODAS as sessoes deste login no servidor: este PC, qualquer outro aparelho e o MS Cotacao, que usa o mesmo login." + String.fromCharCode(10,10) + "Todos vao pedir e-mail e senha de novo. Tenha a senha a mao." + String.fromCharCode(10,10) + "Continuar?")) return false;
+    const r = await msfLogoutServidor("global");
+    if(!r.ok){ alert("NAO FOI POSSIVEL sair de todos (" + r.motivo + "). Nada mudou: a sessao deste aparelho foi mantida para voce tentar de novo."); return false; }
+    localStorage.removeItem(MSF_AUTH_KEY);
+    alert("Todas as sessoes foram encerradas no servidor. Entre de novo com e-mail e senha." + String.fromCharCode(10,10) + msfAvisoToken(r.validade));
+    location.reload();
+    return true;
+  };
   window.msfTok = msfTok;
   // ===== fim login =====
   
@@ -10527,26 +10898,28 @@ const _origRenderSaidas = typeof renderSaidas === 'function' ? renderSaidas : nu
     let ok = true;
     var _fp={};
     try{_fp=JSON.parse(localStorage.getItem("msfarma-sync-fp")||"{}");}catch(e){_fp={};}
-    var _env=0,_pul=0;
+    var _env=0,_pul=0,_barradas=[],_falhas=[];
     for(const key of SYNC_KEYS) {
-      const val = localStorage.getItem(key);
-      if(val === null) continue;
-      var _h=5381,_i=val.length;while(_i)_h=(_h*33)^val.charCodeAt(--_i);
-      var _fpk=(_h>>>0).toString(36)+":"+val.length;
+      const val0 = localStorage.getItem(key);
+      if(val0 === null) continue;
+      var _h=5381,_i=val0.length;while(_i)_h=(_h*33)^val0.charCodeAt(--_i);
+      var _fpk=(_h>>>0).toString(36)+":"+val0.length;
       if(_fp[key]===_fpk){_pul++;continue;}
-      try {
-        const parsed = JSON.parse(val);
-        const result = await supaUpsert(key, parsed);
-        if(!result) ok = false; else {_fp[key]=_fpk;_env++;}
-      } catch(e) {
-        const result = await supaUpsert(key, val);
-        if(!result) ok = false; else {_fp[key]=_fpk;_env++;}
-      }
+      const _flt = window.MSF_SEG ? window.MSF_SEG.filtrarEnvio(key, val0) : { ok:true, valor: val0 };
+      if(!_flt.ok){ _barradas.push(key + " (" + _flt.motivo + ")"); continue; }
+      const val = _flt.valor;
+      let result;
+      try { result = await supaUpsert(key, JSON.parse(val)); }
+      catch(e) { result = await supaUpsert(key, val); }
+      if(!result){ ok = false; _falhas.push(key); } else {_fp[key]=_fpk;_env++;}
     }
     try{localStorage.setItem("msfarma-sync-fp",JSON.stringify(_fp));}catch(e){}
-    console.log("[SYNC] enviadas:",_env,"| puladas:",_pul);
-    setStatus(ok ? 'ok' : 'erro');
-    if(ok) { await supaUpsert('farmacia-sync-log', { device: meuNome, timestamp: new Date().toISOString() }); }
+    const _completo = ok && !_barradas.length;
+    try{ localStorage.setItem("msfarma-sync-ultimo", JSON.stringify({ em: new Date().toISOString(), enviadas: _env, puladas: _pul, falhas: _falhas, barradas: _barradas, completo: _completo })); }catch(e){}
+    console.log("[SYNC] enviadas:",_env,"| puladas:",_pul,"| falhas:",_falhas.length,"| barradas:",_barradas.length);
+    if(_barradas.length){ setStatus("erro"); if(!window._segAvisoBarradas){ window._segAvisoBarradas = 1; alert("ENVIO BARRADO (protecao de dados)" + String.fromCharCode(10,10) + _barradas.join(String.fromCharCode(10)) + String.fromCharCode(10,10) + "Essas chaves NAO foram para a nuvem. Avise o Claude."); } }
+    else setStatus(_completo ? "ok" : "erro");
+    if(_completo) { await supaUpsert('farmacia-sync-log', { device: meuNome, timestamp: new Date().toISOString() }); }
     window._supaLastSync = new Date();
     if(ok) {
       clearTimeout(window._retryTimer);
@@ -10612,7 +10985,8 @@ const _origRenderSaidas = typeof renderSaidas === 'function' ? renderSaidas : nu
     }
   };
 
-  window.msfarmaSync = { syncParaNuvem: syncParaNuvem, carregarDaNuvem: carregarDaNuvem, restaurarBackup: restaurarBackup, listarBackups: listarBackups };
+  // Deploy A1 (AUD-FIN-002): leitura de copias hist: na nuvem deixa de ser exposta (rota antiga de restauracao)
+  window.msfarmaSync = { syncParaNuvem: syncParaNuvem, carregarDaNuvem: carregarDaNuvem, SYNC_KEYS: SYNC_KEYS.slice() };
 
   document.addEventListener('DOMContentLoaded', function() {
     carregarDaNuvem().then(function(updated) {
