@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- Deploy #355 - PEND-EST-01: goTab abre a Estrategia chamando initEstMeses e renderEstrategia (aba Vencimentos nao fica mais em branco); seletor de mes preserva o mes escolhido ou abre no mes atual. Base: #354 c618fd7. -->
 <!-- Deploy #354 - Alerta de limite diario por dia de pagamento (DEC-ALD-01, revisado no AUD-ALD-01: DEC-ALD-03 renegociado so sai da soma com vinculo comprovado, DEC-ALD-05 Score como historico mensal): so boletos no limite, domingo/feriado no proximo dia util bancario, campo opcional pagarEm, avisos independentes dos cards, valores em centavos, observador do alerta sem ciclo. Base: #353 A1s.1 (backup seguro com salvamento confirmado, restauracao de backup DESATIVADA, sem guarda de sessao, filtro de credenciais/CPF no envio, Sair / Sair de todos) -->
 <script>
 (function(){
@@ -1786,6 +1787,7 @@ function goTab(t){
   if(t==='fornecedores')renderFornecedores&&renderFornecedores();
   if(t==='folha')renderFolha&&renderFolha();
   if(t==='cartoes')renderCartoes&&renderCartoes();
+  if(t==="estrategia"){initEstMeses();renderEstrategia();}
 }
 
 // MONTH PILLS
@@ -6945,7 +6947,9 @@ function initEstMeses(){
   const months=new Set();months.add(curMonth());
   D.boletos.forEach(b=>{if(b.due)months.add(b.due.substring(0,7));});
   const sorted=[...months].sort().reverse();
+  const _prev=sel.value;
   sel.innerHTML=sorted.map(m=>`<option value="${m}">${monthLabel(m)}</option>`).join('');
+  sel.value=(_prev&&months.has(_prev))?_prev:curMonth();
   const lim=getLimiteDia();
   const el=document.getElementById('limite-dia');
   if(el)el.value=lim;
