@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- Deploy #356 - Espaco: msfarma-clientes e farmacia-conciliacao-bancaria vao para o IndexedDB (MSF_BIG); nova msfarmaMigrarBig roda apos msfarmaCarregarBig, copia, confere e so entao remove do localStorage pela via nativa. Base: #355 04ffa5e. -->
 <!-- Deploy #355 - PEND-EST-01: goTab abre a Estrategia chamando initEstMeses e renderEstrategia (aba Vencimentos nao fica mais em branco); seletor de mes preserva o mes escolhido ou abre no mes atual. Base: #354 c618fd7. -->
 <!-- Deploy #354 - Alerta de limite diario por dia de pagamento (DEC-ALD-01, revisado no AUD-ALD-01: DEC-ALD-03 renegociado so sai da soma com vinculo comprovado, DEC-ALD-05 Score como historico mensal): so boletos no limite, domingo/feriado no proximo dia util bancario, campo opcional pagarEm, avisos independentes dos cards, valores em centavos, observador do alerta sem ciclo. Base: #353 A1s.1 (backup seguro com salvamento confirmado, restauracao de backup DESATIVADA, sem guarda de sessao, filtro de credenciais/CPF no envio, Sair / Sair de todos) -->
 <script>
@@ -113,8 +114,31 @@
     if(window.msfarmaMedidor) window.msfarmaMedidor();
   };
 
-  window.MSF_BIG=["msfarma-contatos-google","farmacia-inventario-fisico","msfarma-clientes-hist"];
+  window.MSF_BIG=["msfarma-contatos-google","farmacia-inventario-fisico","msfarma-clientes-hist","msfarma-clientes","farmacia-conciliacao-bancaria"];
   window.MSF_CACHE={};
+
+  window.msfarmaMigrarBig = async function(){
+    var f=document.createElement("iframe"); f.style.display="none"; document.body.appendChild(f);
+    var LS=f.contentWindow.localStorage, log=[];
+    try{
+      for(var i=0;i<window.MSF_BIG.length;i++){
+        var k=window.MSF_BIG[i];
+        var nat=LS.getItem(k);
+        if(nat===null) continue;
+        var idb=await window.msfarmaDB.get(k);
+        if(idb===null){
+          await window.msfarmaDB.set(k,nat);
+          idb=await window.msfarmaDB.get(k);
+          if(idb!==nat){ log.push(k+": FALHOU, mantido no localStorage"); continue; }
+        }
+        window.MSF_CACHE[k]=idb;
+        LS.removeItem(k);
+        log.push(k+": migrado ("+(nat.length/1024).toFixed(0)+" KB)");
+      }
+    } finally { f.remove(); }
+    if(log.length) console.log("[MSF] migracao IndexedDB:", log.join(" | "));
+    return log;
+  };
 
   window.msfarmaCarregarBig = async function(){
     for(var i=0;i<window.MSF_BIG.length;i++){
@@ -175,6 +199,7 @@
   window.addEventListener("load", function(){
     setTimeout(async function(){
       try { await window.msfarmaCarregarBig(); } catch(e){ console.log("erro carregar big:",e); }
+      try { await window.msfarmaMigrarBig(); } catch(e){ alert("ERRO na migracao para o IndexedDB (dados mantidos no localStorage): "+e); }
       window.msfarmaMedidor();
       window.msfarmaProtegeSync();
       window.msfarmaBackupAuto();
