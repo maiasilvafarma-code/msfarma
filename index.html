@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- Deploy #361 - Caixa Diario: campos novos (dinheiro contado e falta/sobra, despesas com motos, descricao das despesas, taxas gravadas); Control/Outros sai do formulario (valores antigos preservados); saldo usa o contado quando houver; gravacao com try/catch e alerta; edicao recalcula totalRec/totalDesp; importador do INFARMA (Faturamento por Periodo, Detalhamento CDI/Transf.) so cria dias que faltam, com previa e backup; importador da planilha de anotacoes completa so dias importados do INFARMA. Base: #360 51bccd0. -->
 <!-- Deploy #360 - Importador OFX: posicao do saldo passa a ser a ultima transacao do arquivo (maior DTPOSTED), nao a DTASOF (que e a data do download). Arquivo de periodo mais antigo nao sobrescreve mais o saldo. Base: #359 51d646d. -->
 <!-- Deploy #359 - Remove a consulta de PMC (abrirConsultaPMC e o ramo pmc do goTab), codigo morto sem tela. PMC de precificacao intacto. Base: #358 4574467. -->
 <!-- Deploy #358 - Remove abrirConsultaPMC_old (codigo morto, 0 chamadas, link antigo do Power BI). Base: #357 5243955. -->
@@ -1315,12 +1316,25 @@ input[type=date]::-webkit-calendar-picker-indicator{filter:invert(.6)}
       <span style="font-size:12px;color:var(--text3);margin-left:6px">Fechamento diário — Adriana</span>
     </div>
 
+    <!-- #361 Importar fechamentos -->
+    <div class="chart-card" style="margin-bottom:1.25rem">
+      <div class="chart-title"><i class="ti ti-file-import" style="font-size:13px;color:#f59e0b"></i> Importar fechamentos</div>
+      <div style="font-size:12px;color:var(--text2);margin-bottom:10px">INFARMA: Faturamento por Período por Loja · Dia a dia · Detalhamento por CDI/Transf. · Planilha Excel. Só cria os dias que faltam. Depois, a planilha de anotações completa despesas, motos, combustível, taxas e dinheiro contado.</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn btn-green" onclick="cxEscolherArquivo(1)"><i class="ti ti-upload" style="font-size:14px"></i> Importar INFARMA</button>
+        <button class="btn" onclick="cxEscolherArquivo(2)"><i class="ti ti-notes" style="font-size:14px"></i> Importar planilha de anotações</button>
+      </div>
+      <input type="file" id="cx-imp-infarma" accept=".xls,.xlsx" style="display:none" onchange="cxImportarInfarma(this)">
+      <input type="file" id="cx-imp-planilha" accept=".xlsx,.xls,.csv" style="display:none" onchange="cxImportarPlanilha(this)">
+    </div>
+
     <!-- Formulário de fechamento -->
     <div class="chart-card" style="margin-bottom:1.25rem">
       <div class="chart-title"><i class="ti ti-plus" style="font-size:13px;color:#f59e0b"></i> Fechar caixa do dia</div>
       <div class="fg fg-4" style="margin-bottom:12px">
         <div class="field"><label>📅 Data</label><input type="date" id="cx-data"></div>
-        <div class="field"><label>💵 Dinheiro (R$)</label><input type="number" id="cx-dinheiro" placeholder="0,00" step="0.01" min="0" oninput="calcTotalCaixa()"></div>
+        <div class="field"><label>💵 Dinheiro registrado (R$)</label><input type="number" id="cx-dinheiro" placeholder="0,00" step="0.01" min="0" oninput="calcTotalCaixa()"></div>
+        <div class="field"><label>🧮 Dinheiro contado na gaveta (R$)</label><input type="number" id="cx-contado" placeholder="só se diferente" step="0.01" min="0" oninput="calcTotalCaixa()"></div>
         <div class="field"><label>💳 Cartão (R$)</label><input type="number" id="cx-cartao" placeholder="0,00" step="0.01" min="0" oninput="calcTotalCaixa()"></div>
         <div class="field"><label>🏷️ Taxa cartão (R$)</label><input type="number" id="cx-txcartao" placeholder="0,00" step="0.01" min="0" oninput="calcTotalCaixa()"></div>
         <div class="field"><label>📱 PIX (R$)</label><input type="number" id="cx-pix" placeholder="0,00" step="0.01" min="0" oninput="calcTotalCaixa()"></div>
@@ -1329,8 +1343,12 @@ input[type=date]::-webkit-calendar-picker-indicator{filter:invert(.6)}
       <div class="fg fg-4" style="margin-bottom:12px">
         <div class="field"><label>🛵 Entregas (qtd)</label><input type="number" id="cx-entrega" placeholder="0" step="1" min="0" oninput="calcTotalCaixa()"></div>
         <div class="field"><label>💸 Despesas (R$)</label><input type="number" id="cx-despesas" placeholder="0,00" step="0.01" min="0" oninput="calcTotalCaixa()"></div>
+        <div class="field"><label>🏍️ Despesas com motos (R$)</label><input type="number" id="cx-motos" placeholder="0,00" step="0.01" min="0" oninput="calcTotalCaixa()"></div>
         <div class="field"><label>⛽ Combustível (R$)</label><input type="number" id="cx-comb" placeholder="0,00" step="0.01" min="0" oninput="calcTotalCaixa()"></div>
-        <div class="field"><label>🎮 Control/Outros (R$)</label><input type="number" id="cx-outros" placeholder="0,00" step="0.01" min="0" oninput="calcTotalCaixa()"></div>
+      </div>
+      <div class="field" style="margin-bottom:12px">
+        <label>🧾 Descrição das despesas</label>
+        <input type="text" id="cx-despdesc" placeholder="Com o que foi gasto...">
       </div>
       <div class="field" style="margin-bottom:12px">
         <label>📝 Observação do dia</label>
@@ -6272,7 +6290,12 @@ function sugereDescSaida(input){
 // CAIXA DIÁRIO ───────────────────────────────────────
 const CX_KEY='farmacia-caixa-v1';
 function loadCaixa(){try{return JSON.parse(localStorage.getItem(CX_KEY)||'[]');}catch(e){return[];}}
-function saveCaixaData(d){localStorage.setItem(CX_KEY,JSON.stringify(d));}
+function saveCaixaData(d){try{localStorage.setItem(CX_KEY,JSON.stringify(d));return true;}catch(e){alert("NAO FOI SALVO - Caixa Diario\n\n"+(e&&e.message?e.message:e)+"\n\nNada foi alterado. Confira o espaco (medidor no canto) antes de tentar de novo.");return false;}}
+function cxNum(v){if(v===null||v===undefined||v==="")return 0;var n=typeof v==="number"?v:parseFloat(v);return isFinite(n)?n:0;}
+function cxTemContado(c){return c.dinheiroContado!==null&&c.dinheiroContado!==undefined&&c.dinheiroContado!=="";}
+function cxCalc(c){var r=function(x){return Math.round(x*100)/100;};var tc=cxTemContado(c);var din=tc?cxNum(c.dinheiroContado):cxNum(c.dinheiro);var rec=din+cxNum(c.cartao)+cxNum(c.pix);var desp=cxNum(c.despesas)+cxNum(c.motos)+cxNum(c.combustivel)+cxNum(c.txcartao)+cxNum(c.txpix);return {totalRec:r(rec),totalDesp:r(desp),saldo:r(rec-desp),faltaSobra:tc?r(cxNum(c.dinheiroContado)-cxNum(c.dinheiro)):null};}
+function cxEsc(s){return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");}
+function cxLerForm(){var g=function(id){var e=document.getElementById(id);return e?String(e.value||""):"";};var n=function(id){return parseFloat(g(id))||0;};var cont=g("cx-contado");return {data:g("cx-data"),dinheiro:n("cx-dinheiro"),dinheiroContado:cont===""?null:(parseFloat(cont)||0),cartao:n("cx-cartao"),pix:n("cx-pix"),txcartao:n("cx-txcartao"),txpix:n("cx-txpix"),entrega:Math.round(n("cx-entrega")),despesas:n("cx-despesas"),motos:n("cx-motos"),combustivel:n("cx-comb"),despDesc:g("cx-despdesc").trim(),obs:g("cx-obs").trim()};}
 
 function corrigirCaixaJulho(){
   var caixas=loadCaixa();
@@ -6321,50 +6344,36 @@ function corrigirCaixaJulho(){
 
 
 function calcTotalCaixa(){
-  const pV=function(id){return parseFloat(document.getElementById(id)?.value||'0')||0;};
-  const din=pV('cx-dinheiro'),car=pV('cx-cartao'),pix=pV('cx-pix');
-  const ent=pV('cx-entrega'),desp=pV('cx-despesas'),comb=pV('cx-comb'),out=pV('cx-outros');
-  const _txc=pV('cx-txcartao'),_txp=pV('cx-txpix');
-  const totalRec=din+car+pix;
-  const totalDesp=desp+comb+_txc+_txp;
-  const saldo=totalRec-totalDesp;
-  const el=document.getElementById('cx-total-preview');
+  const t=cxCalc(cxLerForm());
+  const el=document.getElementById("cx-total-preview");
   if(!el)return;
-  const sc=saldo>=0?'var(--green)':'var(--red)';
-  el.innerHTML='<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px">'
-    +'<div style="background:var(--green-dim);border:1px solid var(--green-border);border-radius:var(--r);padding:12px;text-align:center">'
-    +'<div style="font-size:11px;color:var(--green);margin-bottom:4px">💰 Total recebido</div>'
-    +'<div style="font-size:20px;font-weight:700;color:var(--green)">'+fmtCur(totalRec)+'</div></div>'
-    +'<div style="background:var(--red-dim);border:1px solid var(--red-border);border-radius:var(--r);padding:12px;text-align:center">'
-    +'<div style="font-size:11px;color:var(--red);margin-bottom:4px">💸 Total despesas</div>'
-    +'<div style="font-size:20px;font-weight:700;color:var(--red)">'+fmtCur(totalDesp)+'</div></div>'
-    +'<div style="background:'+(saldo>=0?'var(--green-dim)':'var(--red-dim)')+';border:1px solid '+(saldo>=0?'var(--green-border)':'var(--red-border)')+';border-radius:var(--r);padding:12px;text-align:center">'
-    +'<div style="font-size:11px;color:'+sc+';margin-bottom:4px">📊 Saldo do dia</div>'
-    +'<div style="font-size:20px;font-weight:700;color:'+sc+'">'+fmtCur(saldo)+'</div></div></div>';
+  const sc=t.saldo>=0?"var(--green)":"var(--red)";
+  let fs="";
+  if(t.faltaSobra!==null){const cf=t.faltaSobra>=0?"var(--green)":"var(--red)";fs=`<div style="margin-top:8px;font-size:12px;color:${cf}">Gaveta x INFARMA: ${t.faltaSobra>=0?"sobra":"falta"} de ${fmtCur(Math.abs(t.faltaSobra))} (o saldo usa o dinheiro contado)</div>`;}
+  el.innerHTML=`<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px">`
+    +`<div style="background:var(--green-dim);border:1px solid var(--green-border);border-radius:var(--r);padding:12px;text-align:center"><div style="font-size:11px;color:var(--green);margin-bottom:4px">💰 Total recebido</div><div style="font-size:20px;font-weight:700;color:var(--green)">${fmtCur(t.totalRec)}</div></div>`
+    +`<div style="background:var(--red-dim);border:1px solid var(--red-border);border-radius:var(--r);padding:12px;text-align:center"><div style="font-size:11px;color:var(--red);margin-bottom:4px">💸 Total despesas</div><div style="font-size:20px;font-weight:700;color:var(--red)">${fmtCur(t.totalDesp)}</div></div>`
+    +`<div style="background:${t.saldo>=0?"var(--green-dim)":"var(--red-dim)"};border:1px solid ${t.saldo>=0?"var(--green-border)":"var(--red-border)"};border-radius:var(--r);padding:12px;text-align:center"><div style="font-size:11px;color:${sc};margin-bottom:4px">📊 Saldo do dia</div><div style="font-size:20px;font-weight:700;color:${sc}">${fmtCur(t.saldo)}</div></div></div>`+fs;
 }
 
 function fecharCaixa(){
-  const pV=function(id){return parseFloat(document.getElementById(id)?.value||'0')||0;};
-  const data=document.getElementById('cx-data').value;
-  if(!data){showToast('Informe a data do fechamento.','yellow');return;}
+  const f=cxLerForm();
+  if(!f.data){showToast("Informe a data do fechamento.","yellow");return;}
   const caixas=loadCaixa();
-  const existing=caixas.findIndex(function(c){return c.data===data;});
-  if(existing>=0){if(!confirm('Já existe fechamento para '+fmtDate(data)+'. Substituir?'))return;caixas.splice(existing,1);}
-  const din=pV('cx-dinheiro'),car=pV('cx-cartao'),pix=pV('cx-pix');
-  const ent=pV('cx-entrega'),desp=pV('cx-despesas'),comb=pV('cx-comb'),out=pV('cx-outros');
-  const _txc=pV('cx-txcartao'),_txp=pV('cx-txpix');
-  const obs=document.getElementById('cx-obs').value.trim();
-  const totalRec=din+car+pix;
-  const totalDesp=desp+comb+_txc+_txp;
-  caixas.push({id:Date.now(),data,dinheiro:din,cartao:car,pix:pix,entrega:ent,
-    despesas:desp,combustivel:comb,outros:out,obs,totalRec,totalDesp,saldo:totalRec-totalDesp});
-  saveCaixaData(caixas);
-  ['cx-dinheiro','cx-cartao','cx-pix','cx-entrega','cx-despesas','cx-comb','cx-outros','cx-obs'].forEach(function(id){
-    var el=document.getElementById(id);if(el)el.value='';
+  const existing=caixas.findIndex(function(c){return c.data===f.data;});
+  let antigo=null;
+  if(existing>=0){if(!confirm("Já existe fechamento para "+fmtDate(f.data)+". Substituir?"))return;antigo=caixas[existing];caixas.splice(existing,1);}
+  const reg=Object.assign({id:Date.now()},f,cxCalc(f),{origem:"manual"});
+  if(antigo&&antigo.outros)reg.outros=antigo.outros;
+  caixas.push(reg);
+  caixas.sort(function(a,b){return String(a.data).localeCompare(String(b.data));});
+  if(!saveCaixaData(caixas))return;
+  ["cx-dinheiro","cx-contado","cx-cartao","cx-pix","cx-txcartao","cx-txpix","cx-entrega","cx-despesas","cx-motos","cx-comb","cx-despdesc","cx-obs"].forEach(function(id){
+    var el=document.getElementById(id);if(el)el.value="";
   });
-  document.getElementById('cx-total-preview').innerHTML='';
+  document.getElementById("cx-total-preview").innerHTML="";
   renderCaixa();
-  showToast('✓ Caixa fechado! '+fmtDate(data)+' — Saldo: '+fmtCur(totalRec-totalDesp),'green');
+  showToast("✓ Caixa fechado! "+fmtDate(f.data)+" — Saldo: "+fmtCur(reg.saldo),"green");
 }
 
 function renderCaixa(){
@@ -6401,7 +6410,7 @@ function renderCaixa(){
     +'<th class="col-date">Data</th>'
     +'<th class="col-val">💵 Dinheiro</th><th class="col-val">💳 Cartão</th><th class="col-val">📱 PIX</th>'
     +'<th class="col-val">🛵 Entrega (qtd)</th><th class="col-val">💸 Despesas</th>'
-    +'<th class="col-val">⛽ Comb.</th><th class="col-val">🎮 Outros</th>'
+    +'<th class="col-val">⛽ Comb.</th><th class="col-val">🏍️ Motos</th><th class="col-val">± Gaveta</th>'
     +'<th class="col-val" style="color:var(--green)">Saldo</th><th>Obs</th><th class="col-act">Ação</th>'
     +'</tr></thead><tbody>'
     +doMes.map(function(c){
@@ -6414,16 +6423,23 @@ function renderCaixa(){
         +'<td style="text-align:right;color:var(--blue)">'+Math.round(c.entrega||0)+'</td>'
         +'<td style="text-align:right;color:var(--red)">'+fmtCur(c.despesas||0)+'</td>'
         +'<td style="text-align:right;color:var(--yellow)">'+fmtCur(c.combustivel||0)+'</td>'
-        +'<td style="text-align:right;color:var(--text2)">'+fmtCur(c.outros||0)+'</td>'
+        +'<td style="text-align:right;color:var(--yellow)">'+fmtCur(c.motos||0)+'</td>'+'<td style="text-align:right;color:'+(c.faltaSobra==null?'var(--text3)':(c.faltaSobra>=0?'var(--green)':'var(--red)'))+'">'+(c.faltaSobra==null?'—':fmtCur(c.faltaSobra))+'</td>'
         +'<td style="text-align:right;font-weight:700;color:'+sc+'">'+fmtCur(c.saldo)+'</td>'
-        +'<td style="font-size:12px;color:var(--text2)">'+( c.obs||'—')+'</td>'
+        +'<td style="font-size:12px;color:var(--text2)">'+(c.despDesc?'Desp.: '+cxEsc(c.despDesc)+(c.obs?' · ':''):'')+(c.obs?cxEsc(c.obs):(c.despDesc?'':'—'))+'</td>'
         +'<td style="text-align:center;white-space:nowrap"><button class="btn-icon" onclick="editCaixa('+c.id+')" title="Editar" style="margin-right:4px">✏️</button><button class="btn-icon del" onclick="delCaixa('+c.id+')" title="Remover">🗑</button></td>'
         +'</tr>';
     }).join('')
     +'</tbody></table></div>';
 }
 
-function editCaixa(id){var lista=loadCaixa();var c=lista.find(function(x){return x.id===id;});if(!c)return;document.getElementById('modal-area').innerHTML='<div class="modal-overlay" onclick="closeModal(event)"><div class="modal-box" onclick="event.stopPropagation()" style="max-width:560px"><div class="modal-head"><span style="font-size:18px">✏️</span><div style="font-size:15px;font-weight:600">Editar Fechamento — '+fmtDate(c.data)+'</div></div><div class="modal-body"><div class="fg fg-3" style="margin-bottom:10px"><div class="field"><label>Dinheiro (R$)</label><input type="number" id="ec-din" step="0.01" value="'+(c.dinheiro||0)+'"></div><div class="field"><label>Cartao (R$)</label><input type="number" id="ec-cart" step="0.01" value="'+(c.cartao||0)+'"></div><div class="field"><label>Taxa cartao (R$)</label><input type="number" id="ec-txcart" step="0.01" value="'+(c.txcartao||0)+'"></div><div class="field"><label>Pix (R$)</label><input type="number" id="ec-pix" step="0.01" value="'+(c.pix||0)+'"></div><div class="field"><label>Taxa Pix (R$)</label><input type="number" id="ec-txpix" step="0.01" value="'+(c.txpix||0)+'"></div></div><div class="fg fg-4" style="margin-bottom:10px"><div class="field"><label>Entregas (qtd)</label><input type="number" id="ec-ent" step="1" value="'+(c.entrega||0)+'"></div><div class="field"><label>Despesas (R$)</label><input type="number" id="ec-desp" step="0.01" value="'+(c.despesas||0)+'"></div><div class="field"><label>Combustivel (R$)</label><input type="number" id="ec-comb" step="0.01" value="'+(c.combustivel||0)+'"></div><div class="field"><label>Outros (R$)</label><input type="number" id="ec-out" step="0.01" value="'+(c.outros||0)+'"></div></div><div class="field"><label>Observacao</label><input type="text" id="ec-obs" value="'+(c.obs||'')+'"></div></div><div class="modal-foot"><button class="btn" onclick="closeModal()">Cancelar</button><button class="btn btn-green" onclick="salvarEditCaixa('+id+')">✓ Salvar</button></div></div></div>';}function salvarEditCaixa(id){var lista=loadCaixa();var idx=lista.findIndex(function(x){return x.id===id;});if(idx===-1)return;var din=parseFloat(document.getElementById('ec-din').value)||0;var cart=parseFloat(document.getElementById('ec-cart').value)||0;var pix=parseFloat(document.getElementById('ec-pix').value)||0;var ent=parseInt(document.getElementById('ec-ent').value)||0;var desp=parseFloat(document.getElementById('ec-desp').value)||0;var comb=parseFloat(document.getElementById('ec-comb').value)||0;var out=parseFloat(document.getElementById('ec-out').value)||0;var txc=parseFloat(document.getElementById('ec-txcart')?.value)||0;var txp=parseFloat(document.getElementById('ec-txpix')?.value)||0;var obs=document.getElementById('ec-obs').value.trim();var total=din+cart+pix+out;var saldo=total-desp-comb-txc-txp;lista[idx]=Object.assign(lista[idx],{dinheiro:din,cartao:cart,pix:pix,entrega:ent,despesas:desp,combustivel:comb,outros:out,txcartao:txc,txpix:txp,obs:obs,total:total,saldo:saldo});saveCaixaData(lista);closeModal();renderCaixa();showToast('Fechamento atualizado!','green');}
+function editCaixa(id){var lista=loadCaixa();var c=lista.find(function(x){return x.id===id;});if(!c)return;
+var campo=function(rot,idc,v,passo){return `<div class="field"><label>${rot}</label><input type="number" id="${idc}" step="${passo||"0.01"}" value="${v===null||v===undefined?"":cxEsc(v)}"></div>`;};
+document.getElementById("modal-area").innerHTML=`<div class="modal-overlay" onclick="closeModal(event)"><div class="modal-box" onclick="event.stopPropagation()" style="max-width:560px"><div class="modal-head"><span style="font-size:18px">✏️</span><div style="font-size:15px;font-weight:600">Editar Fechamento — ${fmtDate(c.data)}</div></div><div class="modal-body">`
++`<div class="fg fg-3" style="margin-bottom:10px">`+campo("Dinheiro registrado (R$)","ec-din",c.dinheiro||0)+campo("Dinheiro contado (R$)","ec-cont",cxTemContado(c)?c.dinheiroContado:null)+campo("Cartao (R$)","ec-cart",c.cartao||0)+campo("Taxa cartao (R$)","ec-txcart",c.txcartao||0)+campo("Pix (R$)","ec-pix",c.pix||0)+campo("Taxa Pix (R$)","ec-txpix",c.txpix||0)+`</div>`
++`<div class="fg fg-4" style="margin-bottom:10px">`+campo("Entregas (qtd)","ec-ent",c.entrega||0,"1")+campo("Despesas (R$)","ec-desp",c.despesas||0)+campo("Despesas com motos (R$)","ec-motos",c.motos||0)+campo("Combustivel (R$)","ec-comb",c.combustivel||0)+`</div>`
++`<div class="field" style="margin-bottom:10px"><label>Descricao das despesas</label><input type="text" id="ec-despdesc" value="${cxEsc(c.despDesc||"")}"></div>`
++`<div class="field"><label>Observacao</label><input type="text" id="ec-obs" value="${cxEsc(c.obs||"")}"></div></div><div class="modal-foot"><button class="btn" onclick="closeModal()">Cancelar</button><button class="btn btn-green" onclick="salvarEditCaixa(${id})">✓ Salvar</button></div></div></div>`;}
+function salvarEditCaixa(id){var lista=loadCaixa();var idx=lista.findIndex(function(x){return x.id===id;});if(idx===-1)return;var g=function(k){var e=document.getElementById(k);return e?String(e.value||""):"";};var n=function(k){return parseFloat(g(k))||0;};var cont=g("ec-cont");var novo=Object.assign({},lista[idx],{dinheiro:n("ec-din"),dinheiroContado:cont===""?null:(parseFloat(cont)||0),cartao:n("ec-cart"),pix:n("ec-pix"),entrega:parseInt(g("ec-ent"))||0,despesas:n("ec-desp"),motos:n("ec-motos"),combustivel:n("ec-comb"),txcartao:n("ec-txcart"),txpix:n("ec-txpix"),despDesc:g("ec-despdesc").trim(),obs:g("ec-obs").trim()});Object.assign(novo,cxCalc(novo));delete novo.total;lista[idx]=novo;if(!saveCaixaData(lista))return;closeModal();renderCaixa();showToast("Fechamento atualizado!","green");}
 function renderSugestorCompras(){var el=document.getElementById('prod-sugestor');if(!el)return;var abc=window._abcDinamico||null;if(!abc){try{var s=localStorage.getItem('farmacia-abc-produtos');if(s)abc=JSON.parse(s);}catch(e){}}if(!abc||!abc.top100||!abc.top100.length){el.innerHTML='<div class="chart-title">&#128722; Sugestor de Compras</div><div style="text-align:center;padding:2rem;color:var(--text3)">Importe a Curva ABC do Infarma para ver as sugestoes de compra.</div>';return;}var topA=abc.top100.slice(0,30);var html='<div class="chart-title">&#128722; Sugestor de Compras - Top 30 Classe A</div>';html+='<div style="font-size:12px;color:var(--text2);margin-bottom:12px">Baseado nas vendas da Curva ABC importada. Quantidade sugerida = media de vendas x 30 dias de estoque.</div>';html+='<div style="overflow-x:auto"><table class="data-table" style="margin:-1px"><thead><tr><th>#</th><th>Produto</th><th>Fabricante</th><th style="text-align:right">Qtd/mes</th><th style="text-align:right">% Receita</th><th style="text-align:right">Qtd sugerida</th><th style="text-align:right">Valor est.</th></tr></thead><tbody>';topA.forEach(function(p,i){var qtdS=Math.ceil((p.qtd/30)*30);var valE=qtdS*(p.valor/p.qtd);var cor=i<5?'var(--red)':i<10?'var(--yellow)':'var(--text)';html+='<tr><td style="text-align:center;font-weight:700;color:'+cor+'">'+(i+1)+'</td><td style="font-weight:600">'+p.desc+'</td><td style="color:var(--text2);font-size:12px">'+(p.fab||'-')+'</td><td style="text-align:right;font-weight:600">'+p.qtd+'</td><td style="text-align:right;color:var(--red)">'+p.pct+'%</td><td style="text-align:right;color:var(--green);font-weight:700">'+qtdS+'</td><td style="text-align:right">R$ '+valE.toLocaleString('pt-BR',{minimumFractionDigits:2})+'</td></tr>';});html+='</tbody></table></div>';var totE=topA.reduce(function(s,p){var q=Math.ceil((p.qtd/30)*30);return s+q*(p.valor/p.qtd);},0);html+='<div style="display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-top:2px solid var(--border2);margin-top:8px"><span style="font-size:13px;font-weight:700">Total estimado Top 30 Classe A</span><span style="font-size:18px;font-weight:800;color:var(--green)">R$ '+totE.toLocaleString('pt-BR',{minimumFractionDigits:2})+'</span></div>';el.innerHTML=html;}function atualizarChequeEsp(){var cur=parseFloat(localStorage.getItem("msfarma-cheque-esp")||"20000");var v=prompt("Cheque especial utilizado (R$):",cur);if(v!==null)salvarChequeEsp(parseFloat(v.replace(/[^0-9.,]/g,"").replace(",","."))||0);}
 function salvarChequeEsp(v){var n=parseFloat(v);localStorage.setItem('msfarma-cheque-esp',isNaN(n)?20000:n);renderDashboard();}
 function msfSaldoBancos(){var s=parseFloat(localStorage.getItem("msfarma-saldo-atual")||"0")||0;var c=parseFloat(localStorage.getItem("msfarma-cheque-esp")||"0")||0;var k=parseFloat(localStorage.getItem("msfarma-saldo-sicoob")||"0")||0;var r=function(x){return Math.round(x*100)/100;};var sa=JSON.parse(localStorage.getItem("farmacia-conciliacao-bancaria")||"{}");var si=JSON.parse(localStorage.getItem("farmacia-conciliacao-sicoob")||"{}");return {santander:r(s-c),sicoob:r(k),total:r(s-c+k),asSant:sa.saldoAsOf||"",asSic:si.saldoAsOf||""};}
@@ -6431,9 +6447,91 @@ function msfSaldoBancosHtml(){var b=msfSaldoBancos();var f=function(d){return d?
 function salvarSaldoAtual(v){localStorage.setItem('msfarma-saldo-atual',v);renderDashboard();}
 function renderPrevisaoSaldo(){var saldoAtual=parseFloat(localStorage.getItem('msfarma-saldo-atual')||'0');var hoje=new Date();var pad=function(n){return String(n).padStart(2,'0');};var addDias=function(d,n){var r=new Date(d);r.setDate(r.getDate()+n);return r.getFullYear()+'-'+pad(r.getMonth()+1)+'-'+pad(r.getDate());};var hj=hoje.getFullYear()+'-'+pad(hoje.getMonth()+1)+'-'+pad(hoje.getDate());var s7=addDias(hoje,7);var s30=addDias(hoje,30);var s3=addDias(hoje,3);var bol7=D.boletos.filter(function(b){return !b.paid&&b.due&&b.due>=hj&&b.due<=s7;}).reduce(function(s,b){return s+b.val;},0);var bol30=D.boletos.filter(function(b){return !b.paid&&b.due&&b.due>=hj&&b.due<=s30;}).reduce(function(s,b){return s+b.val;},0);var bol3=D.boletos.filter(function(b){return !b.paid&&b.due&&b.due>=hj&&b.due<=s3;});var fatDados=null;try{fatDados=JSON.parse(localStorage.getItem('msfarma-fatur-dia')||'null');}catch(e){}var mediaDia=0;if(fatDados&&fatDados.dias&&fatDados.dias.length){var ult=fatDados.dias.slice(-15);mediaDia=ult.reduce(function(s,d){return s+d.total;},0)/ult.length;}var vend7=Math.round(mediaDia*7);var vend30=Math.round(mediaDia*30);var proj7=saldoAtual+vend7-bol7;var proj30=saldoAtual+vend30-bol30;var cor7=proj7>=0?'var(--green)':'var(--red)';var cor30=proj30>=0?'var(--green)':'var(--red)';var alerta='';if(bol3.length>0){var itens=bol3.map(function(b){return b.sup+' - '+fmtCur(b.val)+' ('+fmtDate(b.due)+')';}).join(' | ');alerta='<div style="background:var(--red-dim);border:1px solid var(--red-border);border-radius:var(--r);padding:10px 14px;margin-top:10px;font-size:13px;color:var(--red)"><strong>&#9888; '+bol3.length+' boleto(s) vencendo em ate 3 dias:</strong> '+itens+'</div>';}var inp='<input type="number" id="inp-saldo-atual" value="'+saldoAtual+'" step="100" style="width:130px;height:28px;background:var(--surface2);border:1px solid var(--border2);border-radius:var(--r);padding:0 8px;font-size:13px;color:var(--text);font-family:var(--font)" onchange="salvarSaldoAtual(this.value)" placeholder="0,00">';var html='<div class="chart-card" style="margin-bottom:1.25rem"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px"><div class="chart-title" style="margin-bottom:0">&#128302; Previsao de Saldo</div><div style="display:flex;align-items:center;gap:8px"><span style="font-size:12px;color:var(--text2)">Saldo atual (R$):</span>'+inp+'</div></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><div style="background:var(--surface2);border-radius:var(--r);padding:14px"><div style="font-size:11px;font-weight:600;color:var(--text2);text-transform:uppercase;margin-bottom:10px">7 dias</div><div style="display:flex;justify-content:space-between;margin-bottom:6px"><span style="font-size:12px;color:var(--text2)">Vendas previstas</span><span style="color:var(--green);font-weight:600">+'+fmtCur(vend7)+'</span></div><div style="display:flex;justify-content:space-between;margin-bottom:10px"><span style="font-size:12px;color:var(--text2)">Boletos a pagar</span><span style="color:var(--red);font-weight:600">-'+fmtCur(bol7)+'</span></div><div style="border-top:1px solid var(--border);padding-top:8px;display:flex;justify-content:space-between"><span style="font-size:13px;font-weight:700">Saldo projetado</span><span style="font-size:15px;font-weight:800;color:'+cor7+'">'+fmtCur(proj7)+'</span></div></div><div style="background:var(--surface2);border-radius:var(--r);padding:14px"><div style="font-size:11px;font-weight:600;color:var(--text2);text-transform:uppercase;margin-bottom:10px">30 dias</div><div style="display:flex;justify-content:space-between;margin-bottom:6px"><span style="font-size:12px;color:var(--text2)">Vendas previstas</span><span style="color:var(--green);font-weight:600">+'+fmtCur(vend30)+'</span></div><div style="display:flex;justify-content:space-between;margin-bottom:10px"><span style="font-size:12px;color:var(--text2)">Boletos a pagar</span><span style="color:var(--red);font-weight:600">-'+fmtCur(bol30)+'</span></div><div style="border-top:1px solid var(--border);padding-top:8px;display:flex;justify-content:space-between"><span style="font-size:13px;font-weight:700">Saldo projetado</span><span style="font-size:15px;font-weight:800;color:'+cor30+'">'+fmtCur(proj30)+'</span></div></div></div>'+alerta+'</div>';return html;}
 function delCaixa(id){
-  if(!confirm('Remover fechamento?'))return;
-  saveCaixaData(loadCaixa().filter(function(c){return c.id!==id;}));
-  renderCaixa();showToast('Fechamento removido.','green');
+  if(!confirm("Remover fechamento?"))return;
+  if(!saveCaixaData(loadCaixa().filter(function(c){return c.id!==id;})))return;
+  renderCaixa();showToast("Fechamento removido.","green");
+}
+
+// #361 IMPORTADORES DO CAIXA DIARIO ───────────────────
+function cxEscolherArquivo(n){var el=document.getElementById(n===1?"cx-imp-infarma":"cx-imp-planilha");if(el){el.value="";el.click();}}
+function cxNumBR(v){if(typeof v==="number")return v;var s=String(v==null?"":v).trim();if(!s)return 0;if(s.indexOf(",")>=0)s=s.replace(/\./g,"").replace(",",".");var x=Number(s);return isFinite(x)?x:NaN;}
+function cxDataISO(x){var p=function(k){return String(k).padStart(2,"0");};if(x instanceof Date&&!isNaN(x)){var d=new Date(x.getTime()+12*3600000);return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate());}if(typeof x==="number"&&typeof XLSX!=="undefined"&&XLSX.SSF){var o=XLSX.SSF.parse_date_code(x);return o?o.y+"-"+p(o.m)+"-"+p(o.d):"";}var s=String(x==null?"":x).trim();var m=s.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);if(m)return m[3]+"-"+m[2]+"-"+m[1];m=s.match(/^(\d{4})-(\d{2})-(\d{2})/);if(m)return m[1]+"-"+m[2]+"-"+m[3];return "";}
+function cxParseInfarma(rows){
+  var limpa=(rows||[]).map(function(r){return (r||[]).filter(function(x){return x!==undefined&&x!==null&&String(x).trim()!=="";}).map(function(x){if(x instanceof Date){var i=cxDataISO(x).split("-");return i[2]+"/"+i[1]+"/"+i[0];}return String(x).trim();});});
+  var cab=null;for(var i=0;i<limpa.length;i++){if(limpa[i][0]==="Ven.Bruta"){cab=limpa[i];break;}}
+  if(!cab)return {erro:"Cabecalho nao encontrado. Use: Vendas > Faturamento por Periodo por Loja, Dia a dia, layout Detalhamento por CDI/Transf., Planilha Excel."};
+  if(!(cab.length===20&&cab[3]==="Venda Líq."&&cab[8]==="Qtd"&&cab[11]==="A Vista"&&cab[12]==="Transfer."&&cab[13]==="Cart. Dig."&&cab[15]==="Cartão Mag"))return {erro:"Layout diferente do esperado. No INFARMA escolha o layout Detalhamento por CDI/Transf. (o Padrao junta dinheiro e pix)."};
+  var dias=[],erros=[],pend=null,vistos={};
+  var r2=function(x){return Math.round(x*100)/100;};
+  limpa.forEach(function(r){
+    if(r.length===1&&/^\d{2}\/\d{2}\/\d{4}$/.test(r[0])){if(pend)erros.push(pend+": sem valores");pend=r[0];return;}
+    if(pend&&r.length===20){var v=r.map(cxNumBR);if(v.some(function(x){return isNaN(x);}))return;
+      var data=cxDataISO(pend);var din=r2(v[11]),pix=r2(v[12]+v[13]),car=r2(v[15]),liq=r2(v[3]);var resto=v[14]+v[16]+v[17]+v[18]+v[19];
+      if(vistos[data])erros.push(pend+": dia repetido no arquivo");
+      else if(Math.abs(din+pix+car-liq)>0.01||Math.abs(resto)>0.001)erros.push(pend+": soma nao fecha (liquido "+liq.toFixed(2)+")");
+      else{vistos[data]=1;dias.push({data:data,dinheiro:din,pix:pix,cartao:car,entrega:Math.round(v[8]),liq:liq});}
+      pend=null;}
+  });
+  if(pend)erros.push(pend+": sem valores");
+  if(!dias.length&&!erros.length)return {erro:"Nenhum dia encontrado. Confira se marcou Acumular Dados: Dia a dia."};
+  dias.sort(function(a,b){return a.data.localeCompare(b.data);});
+  return {dias:dias,erros:erros};
+}
+function cxBaixarBackup(lista,rotulo){try{var blob=new Blob([JSON.stringify(lista,null,2)],{type:"application/json"});var url=URL.createObjectURL(blob);var a=document.createElement("a");a.href=url;a.download="backup-caixa-antes-"+rotulo+"-"+Date.now()+".json";document.body.appendChild(a);a.click();document.body.removeChild(a);setTimeout(function(){URL.revokeObjectURL(url);},2000);return true;}catch(e){return confirm("Nao consegui baixar o backup automatico. Continuar mesmo assim?");}}
+function cxLerArquivo(input,cb){var f=input&&input.files&&input.files[0];if(!f)return;if(typeof XLSX==="undefined"){alert("A biblioteca de planilhas nao carregou. Recarregue a pagina (Ctrl+F5).");return;}var rd=new FileReader();rd.onload=function(e){var rows;try{var wb=XLSX.read(new Uint8Array(e.target.result),{type:"array",cellDates:true});var ws=wb.Sheets[wb.SheetNames[0]];rows=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,blankrows:false,defval:null});}catch(err){alert("Nao consegui ler o arquivo: "+err.message);return;}cb(rows,f.name);};rd.readAsArrayBuffer(f);}
+function cxImportarInfarma(input){cxLerArquivo(input,function(rows,nome){cxAplicarInfarma(rows,nome);});}
+function cxAplicarInfarma(rows,nome){
+  var p=cxParseInfarma(rows);
+  if(p.erro){alert(p.erro);return 0;}
+  if(p.erros.length){alert("Importacao cancelada. "+p.erros.length+" dia(s) com problema no arquivo:\n\n"+p.erros.slice(0,10).join("\n")+"\n\nNenhuma alteracao feita.");return 0;}
+  var caixas=loadCaixa();var tem={};caixas.forEach(function(c){tem[c.data]=1;});
+  var novos=p.dias.filter(function(d){return !tem[d.data];});var ign=p.dias.length-novos.length;
+  if(!novos.length){alert("Nada novo: os "+p.dias.length+" dias do arquivo ja estao no Caixa Diario. Nenhuma alteracao feita.");return 0;}
+  var soma=novos.reduce(function(s,d){return s+d.liq;},0);
+  var msg="IMPORTAR DO INFARMA\n\nArquivo: "+nome+"\nDias no arquivo: "+p.dias.length+"\nJa lancados (NAO serao alterados): "+ign+"\nDias novos a criar: "+novos.length+" ("+fmtDate(novos[0].data)+" a "+fmtDate(novos[novos.length-1].data)+")\nVenda liquida dos dias novos: "+fmtCur(soma)+"\n\nDespesas, motos, combustivel, taxas e dinheiro contado ficam zerados ate a planilha de anotacoes.\nUm backup do caixa sera baixado antes. Confirmar?";
+  if(!confirm(msg))return 0;
+  if(!cxBaixarBackup(caixas,"importacao-infarma"))return 0;
+  var base=Date.now(),agora=new Date().toISOString();
+  novos.forEach(function(d,i){var reg={id:base+i,data:d.data,dinheiro:d.dinheiro,dinheiroContado:null,cartao:d.cartao,pix:d.pix,txcartao:0,txpix:0,entrega:d.entrega,despesas:0,motos:0,combustivel:0,despDesc:"",obs:CX_OBS_IMPORT,origem:"infarma",importadoEm:agora};Object.assign(reg,cxCalc(reg));caixas.push(reg);});
+  caixas.sort(function(a,b){return String(a.data).localeCompare(String(b.data));});
+  if(!saveCaixaData(caixas))return 0;
+  if(typeof renderCaixa==="function")renderCaixa();
+  alert("Importado: "+novos.length+" dias novos.\nIgnorados (ja existiam): "+ign+".\n\nNao esqueca de sincronizar com a nuvem.");
+  return novos.length;
+}
+var CX_OBS_IMPORT="Importado do INFARMA - anotacoes pendentes";
+function cxNorm(s){return String(s==null?"":s).normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase().trim();}
+function cxParsePlanilha(rows){
+  var mapa=[["data","data"],["dinheiro contado","dinheiroContado"],["despesas com motos","motos"],["descricao","despDesc"],["despesas","despesas"],["combustivel","combustivel"],["taxa cartao","txcartao"],["taxa pix","txpix"],["entregas","entrega"],["cartao","cartao"],["pix","pix"],["obs","obs"]];
+  var hi=-1,cols={};
+  for(var i=0;i<(rows||[]).length&&hi<0;i++){var r=rows[i]||[];var c={};r.forEach(function(x,j){var h=cxNorm(x);if(!h)return;for(var k=0;k<mapa.length;k++){if(h.indexOf(mapa[k][0])===0){if(c[mapa[k][1]]===undefined)c[mapa[k][1]]=j;break;}}});if(c.data!==undefined&&c.dinheiroContado!==undefined){hi=i;cols=c;}}
+  if(hi<0)return {erro:"Cabecalho nao encontrado. A planilha precisa das colunas Data e Dinheiro contado."};
+  var linhas=[],erros=[],vazias=0;var txt={despDesc:1,obs:1};
+  for(var i2=hi+1;i2<rows.length;i2++){var r2=rows[i2]||[];var data=cxDataISO(r2[cols.data]);if(!data)continue;var campos={},n=0;
+    Object.keys(cols).forEach(function(k){if(k==="data")return;var v=r2[cols[k]];if(v===null||v===undefined||String(v).trim()==="")return;
+      if(txt[k]){campos[k]=String(v).trim();n++;return;}var x=cxNumBR(v);if(isNaN(x)){erros.push(data+": valor invalido em "+k+" ("+v+")");return;}campos[k]=k==="entrega"?Math.round(x):Math.round(x*100)/100;n++;});
+    if(n)linhas.push({data:data,campos:campos});else vazias++;}
+  return {linhas:linhas,erros:erros,vazias:vazias};
+}
+function cxImportarPlanilha(input){cxLerArquivo(input,function(rows,nome){cxAplicarPlanilha(rows,nome);});}
+function cxAplicarPlanilha(rows,nome){
+  var p=cxParsePlanilha(rows);
+  if(p.erro){alert(p.erro);return 0;}
+  if(p.erros.length){alert("Importacao cancelada. "+p.erros.length+" valor(es) invalido(s):\n\n"+p.erros.slice(0,10).join("\n")+"\n\nCorrija na planilha. Nenhuma alteracao feita.");return 0;}
+  if(!p.linhas.length){alert("Nenhum dia preenchido na planilha. Nenhuma alteracao feita.");return 0;}
+  var caixas=loadCaixa();var porData={};caixas.forEach(function(c){porData[c.data]=c;});
+  var aplicar=[],semDia=[],manuais=[];
+  p.linhas.forEach(function(l){var c=porData[l.data];if(!c)semDia.push(l.data);else if(c.origem!=="infarma")manuais.push(l.data);else aplicar.push(l);});
+  var msg="IMPORTAR PLANILHA DE ANOTACOES\n\nArquivo: "+nome+"\nDias preenchidos: "+p.linhas.length+"\nDias a completar: "+aplicar.length+"\nSem dia no caixa (importe o INFARMA antes): "+semDia.length+"\nDias lancados a mao (NAO serao alterados): "+manuais.length+"\nLinhas vazias ignoradas: "+p.vazias;
+  if(!aplicar.length){alert(msg+"\n\nNada a completar. Nenhuma alteracao feita.");return 0;}
+  if(!confirm(msg+"\n\nUm backup do caixa sera baixado antes. Confirmar?"))return 0;
+  if(!cxBaixarBackup(caixas,"planilha-anotacoes"))return 0;
+  var agora=new Date().toISOString();
+  aplicar.forEach(function(l){var c=porData[l.data];if(c.obs===CX_OBS_IMPORT)c.obs="";Object.assign(c,l.campos);c.anotadoEm=agora;Object.assign(c,cxCalc(c));});
+  if(!saveCaixaData(caixas))return 0;
+  if(typeof renderCaixa==="function")renderCaixa();
+  alert("Planilha aplicada: "+aplicar.length+" dias completados."+(semDia.length?"\nSem dia no caixa: "+semDia.slice(0,10).map(fmtDate).join(", ")+(semDia.length>10?"...":""):"")+"\n\nNao esqueca de sincronizar com a nuvem.");
+  return aplicar.length;
 }
 
 // NOVO FORNECEDOR ─────────────────────────────────────
