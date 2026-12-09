@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- Deploy #357 - Remove a rotina antiga window.msfarmaMigrar (nunca chamada; apagaria a copia do IndexedDB). Base: #356 4bbee13. -->
 <!-- Deploy #356 - Espaco: msfarma-clientes e farmacia-conciliacao-bancaria vao para o IndexedDB (MSF_BIG); nova msfarmaMigrarBig roda apos msfarmaCarregarBig, copia, confere e so entao remove do localStorage pela via nativa. Base: #355 04ffa5e. -->
 <!-- Deploy #355 - PEND-EST-01: goTab abre a Estrategia chamando initEstMeses e renderEstrategia (aba Vencimentos nao fica mais em branco); seletor de mes preserva o mes escolhido ou abre no mes atual. Base: #354 c618fd7. -->
 <!-- Deploy #354 - Alerta de limite diario por dia de pagamento (DEC-ALD-01, revisado no AUD-ALD-01: DEC-ALD-03 renegociado so sai da soma com vinculo comprovado, DEC-ALD-05 Score como historico mensal): so boletos no limite, domingo/feriado no proximo dia util bancario, campo opcional pagarEm, avisos independentes dos cards, valores em centavos, observador do alerta sem ciclo. Base: #353 A1s.1 (backup seguro com salvamento confirmado, restauracao de backup DESATIVADA, sem guarda de sessao, filtro de credenciais/CPF no envio, Sair / Sair de todos) -->
@@ -94,25 +95,7 @@
     };
   })();
 
-  window.msfarmaMigrar = async function(){
-    var CHAVES=["msfarma-contatos-google","farmacia-inventario-fisico"];
-    var log=[];
-    for(var i=0;i<CHAVES.length;i++){
-      var k=CHAVES[i];
-      var v=localStorage.getItem(k);
-      if(v===null){ log.push(k+": nao existe no localStorage"); continue; }
-      await window.msfarmaDB.set(k,v);
-      var check=await window.msfarmaDB.get(k);
-      if(check===v){
-        localStorage.removeItem(k);
-        log.push(k+": MIGRADO ("+(v.length/1024).toFixed(0)+" KB)");
-      } else {
-        log.push(k+": FALHOU — mantido no localStorage");
-      }
-    }
-    alert("MIGRACAO\n\n"+log.join("\n")+"\n\nEspaco agora: "+(window.msfarmaUso()/1024/1024).toFixed(2)+" MB");
-    if(window.msfarmaMedidor) window.msfarmaMedidor();
-  };
+  // Deploy #357: rotina antiga window.msfarmaMigrar removida (com a chave em MSF_BIG, apagava a copia do IndexedDB). Usar msfarmaMigrarBig.
 
   window.MSF_BIG=["msfarma-contatos-google","farmacia-inventario-fisico","msfarma-clientes-hist","msfarma-clientes","farmacia-conciliacao-bancaria"];
   window.MSF_CACHE={};
