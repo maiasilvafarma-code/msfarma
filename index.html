@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- Deploy #358 - Remove abrirConsultaPMC_old (codigo morto, 0 chamadas, link antigo do Power BI). Base: #357 5243955. -->
 <!-- Deploy #357 - Remove a rotina antiga window.msfarmaMigrar (nunca chamada; apagaria a copia do IndexedDB). Base: #356 4bbee13. -->
 <!-- Deploy #356 - Espaco: msfarma-clientes e farmacia-conciliacao-bancaria vao para o IndexedDB (MSF_BIG); nova msfarmaMigrarBig roda apos msfarmaCarregarBig, copia, confere e so entao remove do localStorage pela via nativa. Base: #355 04ffa5e. -->
 <!-- Deploy #355 - PEND-EST-01: goTab abre a Estrategia chamando initEstMeses e renderEstrategia (aba Vencimentos nao fica mais em branco); seletor de mes preserva o mes escolhido ou abre no mes atual. Base: #354 c618fd7. -->
@@ -8290,12 +8291,7 @@ function abrirConsultaPMC(){
   var url='https://medicamentos.api.br/buscar?q='+encodeURIComponent(busca);
   window.open(url,'_blank');
 }
-function abrirConsultaPMC_old(){
-  var busca=document.getElementById('pmc-busca').value.trim();
-  var url='https://app.powerbi.com/view?r=eyJrIjoiYjZkZjEyM2YtNzNjYS00ZmQyLTliYTEtNDE2MDc4ZmE1NDEyIiwidCI6ImI2N2FmMjNmLWMzZjMtNGQzNS04MGM3LWI3MDg1ZmFmMzIwNiJ9';
-  window.open(url,'_blank');
-  if(busca)showToast('Busque por "'+busca+'" no painel ANVISA e selecione CE','blue');
-}
+/* Deploy #358: abrirConsultaPMC_old removida (codigo morto com link antigo do Power BI) */
 function toggleNotificacoes(){
   var painelExistente=document.getElementById('painel-alertas');
   if(painelExistente){painelExistente.remove();return;}
