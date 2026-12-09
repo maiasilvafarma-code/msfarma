@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- Deploy #359 - Remove a consulta de PMC (abrirConsultaPMC e o ramo pmc do goTab), codigo morto sem tela. PMC de precificacao intacto. Base: #358 4574467. -->
 <!-- Deploy #358 - Remove abrirConsultaPMC_old (codigo morto, 0 chamadas, link antigo do Power BI). Base: #357 5243955. -->
 <!-- Deploy #357 - Remove a rotina antiga window.msfarmaMigrar (nunca chamada; apagaria a copia do IndexedDB). Base: #356 4bbee13. -->
 <!-- Deploy #356 - Espaco: msfarma-clientes e farmacia-conciliacao-bancaria vao para o IndexedDB (MSF_BIG); nova msfarmaMigrarBig roda apos msfarmaCarregarBig, copia, confere e so entao remove do localStorage pela via nativa. Base: #355 04ffa5e. -->
@@ -1786,7 +1787,6 @@ function goTab(t){
   if(t==='analise')renderAnalise&&renderAnalise();
   if(t==='saude')renderSaude&&renderSaude();
   if(t==='emprestimos')renderEmprestimos&&renderEmprestimos();
-  if(t==='pmc'){var prq=document.getElementById('pmc-resultado');if(prq)prq.innerHTML='';}
   if(t==='clientes')renderClientes&&renderClientes();
   if(t==='entregas'){renderEntregas&&renderEntregas();}
   if(t==='pronampe'){renderPRONAMPE&&renderPRONAMPE();}
@@ -8285,12 +8285,7 @@ function gerarPDF(){
 }
 
 // NOTIFICAÇÕES ────────────────────────────────────────
-function abrirConsultaPMC(){
-  var busca=document.getElementById('pmc-busca').value.trim();
-  if(!busca){showToast('Digite o nome do medicamento','yellow');return;}
-  var url='https://medicamentos.api.br/buscar?q='+encodeURIComponent(busca);
-  window.open(url,'_blank');
-}
+/* Deploy #359: abrirConsultaPMC removida (codigo morto, 0 chamadas, sem tela) */
 /* Deploy #358: abrirConsultaPMC_old removida (codigo morto com link antigo do Power BI) */
 function toggleNotificacoes(){
   var painelExistente=document.getElementById('painel-alertas');
