@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- Deploy #360 - Importador OFX: posicao do saldo passa a ser a ultima transacao do arquivo (maior DTPOSTED), nao a DTASOF (que e a data do download). Arquivo de periodo mais antigo nao sobrescreve mais o saldo. Base: #359 51d646d. -->
 <!-- Deploy #359 - Remove a consulta de PMC (abrirConsultaPMC e o ramo pmc do goTab), codigo morto sem tela. PMC de precificacao intacto. Base: #358 4574467. -->
 <!-- Deploy #358 - Remove abrirConsultaPMC_old (codigo morto, 0 chamadas, link antigo do Power BI). Base: #357 5243955. -->
 <!-- Deploy #357 - Remove a rotina antiga window.msfarmaMigrar (nunca chamada; apagaria a copia do IndexedDB). Base: #356 4bbee13. -->
@@ -6609,7 +6610,8 @@ function importarOfxSantander(file){
       let saldoAtualizado=false;
       const balMatch=txt.match(/<BALAMT>([^\n<]*)/);
       const dtAsOfMatch=txt.match(/<DTASOF>(\d{8})/);
-      var msfSaldoAntigo=!!(msfAnt&&msfAnt.saldoAsOf&&msfAsOf&&msfAsOf<msfAnt.saldoAsOf);
+      var msfUltPost=(txt.match(/<DTPOSTED>\d{8}/g)||[]).map(function(x){return x.slice(10,14)+"-"+x.slice(14,16)+"-"+x.slice(16,18);}).sort().pop()||"";var msfPos=msfUltPost||msfAsOf; /* #360 posicao do saldo = ultima transacao do arquivo */
+      var msfSaldoAntigo=!!(msfAnt&&msfAnt.saldoAsOf&&msfPos&&msfPos<msfAnt.saldoAsOf);
       if(balMatch&&!msfSaldoAntigo){
         const saldoBanco=msfNum(balMatch[1]);
         if(!isNaN(saldoBanco)){
@@ -6662,7 +6664,7 @@ function importarOfxSantander(file){
       if(jaImportados>0&&jaImportados===trans.length){alert('Este arquivo ja foi importado anteriormente (todas as '+trans.length+' transacoes ja existem). Nenhuma alteracao feita.');input&&(input.value='');return;}
       const dados={importadoEm:new Date().toISOString(),arquivo:arquivosAcum.join(', '),arquivos:arquivosAcum,totalTransacoes:totalTransAcum,fitids:fitidsAcum,pixRecebido:Math.round(pixRecebidoAcum*100)/100,custoFinanceiro:Math.round(custoFinanceiroAcum*100)/100,retiradas:Math.round(retiradasAcum*100)/100,confirmados:confirmadosAcum,encontrados:encontradosAcum,naoIdentificados:naoIdentAcum,outros:outros};
       dados.dias=Object.keys(msfDiasAnt).concat(Object.keys(msfDiasNovos).filter(function(x){return !msfDiasAnt[x];})).sort();
-      dados.saldoAsOf=(saldoAtualizado&&msfAsOf)?msfAsOf:((msfAnt&&msfAnt.saldoAsOf)||"");
+      dados.saldoAsOf=(saldoAtualizado&&msfPos)?msfPos:((msfAnt&&msfAnt.saldoAsOf)||"");
       dados.banco=msfBanco;localStorage.setItem(msfKey,JSON.stringify(dados));window.msfConcBanco=msfBanco;
       document.getElementById('ofx-input').value='';
       showToast((msfBanco==="sicoob"?"Sicoob":"Santander")+' importado: '+trans.length+' transacoes'+((msfPulDia+msfPulParc)?" | ignoradas "+(msfPulDia+msfPulParc)+" (dias ja importados ou incompletos)":"")+(saldoAtualizado?' | saldo bancario atualizado':'')+' | '+encontrados.length+' boletos pagos nao marcados','green');
