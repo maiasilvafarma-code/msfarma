@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- MS FIT v2 (11/12/2026): ficha SEG–SEX no banco, dor antes/depois, observações, descanso, histórico por data, exportação. Dados por dona (RLS). -->
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
@@ -172,6 +173,42 @@ nav button.on .em{filter:none;opacity:1}
   nav{justify-content:center;gap:56px}
   .cta .btn{max-width:398px}
 }
+/* ── MS FIT v2: ficha SEG–SEX, dor, histórico, exportação ── */
+.plano{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:18px;margin:16px 0 12px}
+.plano .fase{font-size:12px;font-weight:700;color:var(--green);letter-spacing:1.2px;text-transform:uppercase}
+.plano .sub{color:var(--muted);font-size:14px;margin-top:4px}
+.alerta{background:rgba(232,93,74,.10);border:1px solid rgba(232,93,74,.45);border-radius:16px;padding:14px;margin-top:12px;font-size:14px;line-height:1.5}
+.alerta b{display:block;color:var(--red);font-size:14px;margin-bottom:3px}
+.rodape{text-align:center;color:var(--muted);font-size:12px;padding:10px 0 4px;letter-spacing:.5px}
+.letra.dia{font-size:17px;letter-spacing:.5px}
+.treino-card.hoje{border-color:var(--green)}
+.treino-card .tit .desc{display:block;font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tag-hoje{font-size:10px;font-weight:800;color:#06130B;background:var(--green);border-radius:99px;padding:2px 8px;margin-left:6px;vertical-align:middle}
+.ex-presc{font-size:15px;color:var(--green);font-weight:700;margin-top:3px}
+.ex-obs{font-size:13px;color:var(--muted);margin-top:3px;line-height:1.4}
+.ex-num{width:26px;height:26px;border-radius:9px;background:var(--card2);border:1px solid var(--line);flex:none;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;color:var(--muted);margin-top:2px}
+.dor{display:grid;grid-template-columns:96px 30px 1fr;align-items:center;gap:8px;margin:6px 0}
+.dor label{font-size:14px;color:var(--muted)}
+.dor output{font-weight:800;color:var(--red);text-align:center;font-size:16px}
+.dor input[type=range]{padding:0;border:none;background:transparent;accent-color:var(--red);height:28px}
+.descanso{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.descanso button{background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:10px 14px;font-weight:700;font-size:15px}
+.descanso button.on{border-color:var(--green);color:var(--green)}
+.descanso .tempo{margin-left:auto;font-size:22px;font-weight:800;color:var(--green);min-width:64px;text-align:right}
+textarea{resize:vertical;min-height:84px;font-size:16px;line-height:1.4}
+.hist-filtro{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center}
+.hist-filtro .btn{padding:14px 12px;font-size:14px;width:auto}
+.sessao{background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin:8px 0}
+.sessao .cab{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.sessao .cab b{font-size:15px}
+.sessao .cab span{font-size:12px;color:var(--muted);white-space:nowrap}
+.sessao .lin{font-size:13px;color:var(--muted);margin-top:4px;line-height:1.45}
+.sessao .lin.feito{color:var(--txt)}
+.dia-tit{font-size:12px;font-weight:700;color:var(--green);letter-spacing:1px;text-transform:uppercase;margin:16px 0 2px}
+.exp-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:6px}
+.exp-row .btn{font-size:14px;padding:14px 10px}
+nav button{padding:4px 10px;font-size:13px}
+@media (min-width:700px){nav{gap:36px}}
 </style>
 </head>
 <body>
@@ -231,6 +268,7 @@ nav button.on .em{filter:none;opacity:1}
         <div class="status" id="stTreino"><span class="ic">🏋️</span><div><b>Treino</b><span class="st-txt">pendente</span></div></div>
         <div class="status" id="stCardio"><span class="ic">🚶‍♀️</span><div><b>Cardio</b><span class="st-txt">pendente</span></div></div>
       </div>
+      <button class="btn sec" id="btnHoje" style="margin-top:12px;display:none" onclick="abrirFichaHoje()"></button>
     </div>
 
     <div class="card">
@@ -241,11 +279,14 @@ nav button.on .em{filter:none;opacity:1}
 
   <!-- ═══ TREINO ═══ -->
   <div class="view" id="view-treino">
-    <div class="card" style="margin-top:16px">
-      <h3>Minhas fichas</h3>
-      <p style="font-size:13px;color:var(--muted);line-height:1.5">Toque numa ficha pra ver os exercícios, editar e registrar o treino do dia.</p>
+    <div class="plano" id="planoBox" style="display:none">
+      <div class="fase" id="planoFase"></div>
+      <div class="sub" id="planoSub"></div>
+      <div class="alerta" id="planoOrient"><b>⚠️ Orientação médica</b><span></span></div>
+      <div class="alerta" id="planoParar"><b>✋ Pare o exercício se aparecer:</b><span></span></div>
     </div>
     <div id="treinoCards"></div>
+    <div class="rodape" id="planoRodape"></div>
   </div>
 
   <!-- ═══ CARDIO ═══ -->
@@ -264,18 +305,56 @@ nav button.on .em{filter:none;opacity:1}
       <div id="cardioList"><div class="empty">Nenhum cardio esta semana ainda.</div></div>
     </div>
   </div>
+
+  <!-- ═══ HISTÓRICO ═══ -->
+  <div class="view" id="view-hist">
+    <div class="card" style="margin-top:16px">
+      <h3>Treinos anteriores</h3>
+      <div class="hist-filtro">
+        <input type="date" id="histData" onchange="renderHist()">
+        <button class="btn sec" onclick="document.getElementById('histData').value='';renderHist()">Tudo</button>
+      </div>
+      <div id="histTudo"></div>
+    </div>
+    <div class="card">
+      <h3>Exportar</h3>
+      <p style="font-size:13px;color:var(--muted);line-height:1.5">CSV abre no Excel e no Google Planilhas. O resumo usa o dia escolhido acima (ou hoje).</p>
+      <div class="exp-row">
+        <button class="btn sec" onclick="exportarCSV()">⬇️ Baixar CSV</button>
+        <button class="btn sec" onclick="gerarResumo()">📋 Gerar resumo</button>
+      </div>
+    </div>
+  </div>
 </div>
 
 <!-- ═══ FICHA SHEET ═══ -->
 <div class="sheet" id="sheet">
   <div class="sheet-head">
     <button class="back" onclick="fecharFicha()">‹</button>
-    <div class="st"><b id="fichaTit">Treino A</b><span id="fichaSub">0 exercícios</span></div>
+    <div class="st"><b id="fichaTit">Ficha</b><span id="fichaSub"></span></div>
     <button class="icon-btn" onclick="editarTitulo()">✏️</button>
   </div>
   <div class="wrap">
-    <div id="exList" style="margin-top:8px"></div>
+    <div class="alerta" id="fichaParar" style="display:none"><b>✋ Pare o exercício se aparecer:</b><span></span></div>
+    <div class="card">
+      <div class="dor"><label for="dorAntes">Dor antes</label><output id="dorAntesV">–</output><input type="range" id="dorAntes" min="0" max="10" step="1" value="0" oninput="setDor('antes',this.value)"></div>
+    </div>
+    <div class="card">
+      <h3>Descanso</h3>
+      <div class="descanso">
+        <button id="desc60" onclick="descanso(60)">60s</button>
+        <button id="desc90" onclick="descanso(90)">90s</button>
+        <button onclick="pararDescanso()">Parar</button>
+        <span class="tempo" id="descTempo"></span>
+      </div>
+    </div>
+    <div id="exList"></div>
     <button class="add-btn" onclick="abrirNovoEx()">+ Adicionar exercício</button>
+    <div class="card">
+      <div class="dor"><label for="dorDepois">Dor depois</label><output id="dorDepoisV">–</output><input type="range" id="dorDepois" min="0" max="10" step="1" value="0" oninput="setDor('depois',this.value)"></div>
+      <label class="form-lbl" for="anotacao" style="margin-top:12px">Observações do treino</label>
+      <textarea id="anotacao" placeholder="Algum exercício incomodou? Como você se sentiu?"></textarea>
+    </div>
   </div>
   <div class="cta"><button class="btn" id="btnConcluir" onclick="concluirTreino()" disabled>Concluir treino</button></div>
 </div>
@@ -287,12 +366,11 @@ nav button.on .em{filter:none;opacity:1}
     <label class="form-lbl">Nome do exercício</label>
     <input id="exNome" placeholder="Ex: Cadeira extensora">
     <div class="form-row">
-      <div><label class="form-lbl">Séries</label><input id="exSeries" type="number" inputmode="numeric" placeholder="3"></div>
-      <div><label class="form-lbl">Repetições</label><input id="exReps" placeholder="12"></div>
+      <div><label class="form-lbl">Séries × repetições ou tempo</label><input id="exPresc" placeholder="2 × 12–15 ou 5–8 min"></div>
+      <div><label class="form-lbl">Carga (kg)</label><input id="exCarga" placeholder="Ex: 20" inputmode="decimal"></div>
     </div>
-    <div class="form-row">
-      <div><label class="form-lbl">Carga (kg)</label><input id="exCarga" placeholder="Ex: 20"></div>
-    </div>
+    <label class="form-lbl" style="margin-top:10px">Observação</label>
+    <input id="exObs" placeholder="Ex: Costas apoiadas">
     <div class="modal-actions">
       <button class="btn sec" onclick="fecharModalEx()">Cancelar</button>
       <button class="btn" onclick="salvarEx()">Salvar</button>
@@ -305,10 +383,24 @@ nav button.on .em{filter:none;opacity:1}
 <div class="modal" id="modalTit">
   <div class="modal-box">
     <h2>Nome da ficha</h2>
-    <input id="titInput" placeholder="Ex: Treino A - Quadríceps, adutor">
+    <input id="titInput" placeholder="Ex: Inferiores A">
+    <label class="form-lbl" style="margin-top:10px">Descrição</label>
+    <input id="descInput" placeholder="Ex: Quadríceps, glúteos e core">
     <div class="modal-actions">
       <button class="btn sec" onclick="document.getElementById('modalTit').classList.remove('open')">Cancelar</button>
       <button class="btn" onclick="salvarTitulo()">Salvar</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ MODAL RESUMO ═══ -->
+<div class="modal" id="modalResumo">
+  <div class="modal-box">
+    <h2>Resumo</h2>
+    <textarea id="resumoTxt" readonly style="min-height:220px"></textarea>
+    <div class="modal-actions">
+      <button class="btn sec" onclick="document.getElementById('modalResumo').classList.remove('open')">Fechar</button>
+      <button class="btn" onclick="compartilharResumo()">Copiar / enviar</button>
     </div>
   </div>
 </div>
@@ -317,10 +409,10 @@ nav button.on .em{filter:none;opacity:1}
   <button class="on" data-v="home" onclick="nav('home')"><span class="em">🏠</span>Início</button>
   <button data-v="treino" onclick="nav('treino')"><span class="em">🏋️</span>Treino</button>
   <button data-v="cardio" onclick="nav('cardio')"><span class="em">🚶‍♀️</span>Cardio</button>
+  <button data-v="hist" onclick="nav('hist')"><span class="em">📅</span>Histórico</button>
 </nav>
 
 <div id="toast"></div>
-
 <script>
 // ══ SUPABASE ══
 const SUPA_URL='https://aydzadpymxkcygquixgv.supabase.co';
@@ -375,24 +467,45 @@ async function supa(path,opts={}){
 }
 
 // ══ ESTADO ══
-let treinos={}, exercicios=[], registros=[];
+let fichas=[], plano=null, exercicios=[], registros=[];
 let fichaAtual=null, exEditando=null;
 let cardioTipo='caminhada';
+let feitos={}, cargasSessao={}, dor={antes:null,depois:null};
 const TIPOS=[['caminhada','🚶‍♀️','Caminhada'],['esteira','🏃‍♀️','Esteira'],['bike','🚴‍♀️','Bike'],['outro','💪','Outro']];
-const hoje=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
+const DIAS=['SEG','TER','QUA','QUI','SEX'];
+const chaveData=x=>`${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}-${String(x.getDate()).padStart(2,'0')}`;
+const hoje=()=>chaveData(new Date());
 const fmtData=s=>{const[y,m,d]=s.split('-');return `${d}/${m}`};
+const fmtDataLonga=s=>{const[y,m,d]=s.split('-');const dn=['dom','seg','ter','qua','qui','sex','sáb'][new Date(+y,m-1,+d).getDay()];return `${dn} ${d}/${m}/${y}`};
+const esc=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ficha=L=>fichas.find(f=>f.letra===L);
+const nomeFicha=L=>{const f=ficha(L);return f?`${f.letra} — ${f.titulo||''}`:(L||'Treino')};
+const exDaFicha=L=>exercicios.filter(e=>e.treino===L).sort((a,b)=>(a.ordem||0)-(b.ordem||0)||a.id-b.id);
+const temSeries=e=>e.series!=null&&e.series!=='';
+const prescDe=e=>e.prescricao||(temSeries(e)?`${e.series} × ${e.reps||''}`:(e.reps||''));
+function fichaDeHoje(){const i=(new Date().getDay()+6)%7;return i<5?DIAS[i]:null}
+
+// busca todas as linhas, de 1000 em 1000
+async function supaTudo(path){
+  let tudo=[],ini=0;
+  while(true){
+    const lote=await supa(path,{headers:{'Range':`${ini}-${ini+999}`}});
+    tudo=tudo.concat(lote||[]);
+    if(!lote||lote.length<1000)return tudo;
+    ini+=1000;
+  }
+}
 
 // ══ INIT ══
 async function init(){
   try{
-    const[t,e,r]=await Promise.all([
-      supa('fit_treinos?select=*&order=letra'),
+    const[t,e,r,p]=await Promise.all([
+      supa('fit_treinos?select=*&order=ordem,letra'),
       supa('fit_exercicios?select=*&order=treino,ordem,id'),
-      supa('fit_registros?select=*&order=data.desc,created_at.desc&limit=500')
+      supaTudo('fit_registros?select=*&order=data.desc,created_at.desc'),
+      supa('fit_plano?select=*')
     ]);
-    t.forEach(x=>treinos[x.letra]=x.titulo);
-    exercicios=e; registros=r;
-    if(!t.length){for(const L of['A','B','C','D','E']){treinos[L]='Treino '+L;await supa('fit_treinos',{method:'POST',body:JSON.stringify({letra:L,titulo:'Treino '+L})})}}
+    fichas=t||[]; exercicios=e||[]; registros=r||[]; plano=(p&&p[0])||null;
   }catch(err){
     console.error(err);
     if(document.getElementById('login').style.display==='flex')return;
@@ -402,16 +515,15 @@ async function init(){
   }
   renderTudo();
 }
-function renderTudo(){renderHome();renderTreinoCards();renderTipos();renderCardioList()}
+function renderTudo(){renderHome();renderPlano();renderTreinoCards();renderTipos();renderCardioList();renderHist()}
 
 // ══ STREAK ══
 function diasComRegistro(){return [...new Set(registros.map(r=>r.data))].sort()}
 function streakAtual(){
   const set=new Set(diasComRegistro());
   let d=new Date(),n=0;
-  const key=x=>`${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}-${String(x.getDate()).padStart(2,'0')}`;
-  if(!set.has(key(d)))d.setDate(d.getDate()-1); // conta a partir de ontem se hoje ainda não treinou
-  while(set.has(key(d))){n++;d.setDate(d.getDate()-1)}
+  if(!set.has(chaveData(d)))d.setDate(d.getDate()-1);
+  while(set.has(chaveData(d))){n++;d.setDate(d.getDate()-1)}
   return n;
 }
 function recorde(){
@@ -430,35 +542,29 @@ function renderHome(){
   const s=streakAtual(),rec=Math.max(recorde(),s);
   document.getElementById('streakNum').textContent=s;
   document.getElementById('chipStreak').textContent=s;
-  document.getElementById('recordNum').textContent=rec;
   const fezHoje=registros.some(r=>r.data===hoje());
   document.getElementById('streakTitle').textContent=fezHoje?'Chama acesa hoje! 🔥':(s>0?'Não deixe a chama apagar!':'Sua sequência');
   document.getElementById('streakSub').innerHTML=(fezHoje?'Muito bem, continue assim!':'Registre um treino ou cardio hoje pra manter a sequência.')+`<br>Recorde: <b style="color:var(--green)">${rec}</b> dias`;
-  // anel = progresso da semana (dias com registro / 7)
   const semana=diasSemana().filter(d=>registros.some(r=>r.data===d.key)).length;
   document.getElementById('ringFg').style.strokeDashoffset=251.3*(1-semana/7);
-
-  // semana
-  const strip=document.getElementById('weekStrip');
-  strip.innerHTML=diasSemana().map(d=>{
+  document.getElementById('weekStrip').innerHTML=diasSemana().map(d=>{
     const done=registros.some(r=>r.data===d.key);
     return `<div class="day ${d.key===hoje()?'today':''} ${done?'done':''}">
       <div class="dn">${d.nome}</div><div class="dd">${d.num}</div><div class="ck">${done?'✓':''}</div></div>`;
   }).join('');
-
-  // status hoje
-  const tHoje=registros.some(r=>r.data===hoje()&&r.tipo==='treino');
-  const cHoje=registros.some(r=>r.data===hoje()&&r.tipo==='cardio');
-  setStatus('stTreino',tHoje);setStatus('stCardio',cHoje);
-
-  // histórico
+  setStatus('stTreino',registros.some(r=>r.data===hoje()&&r.tipo==='treino'));
+  setStatus('stCardio',registros.some(r=>r.data===hoje()&&r.tipo==='cardio'));
+  const L=fichaDeHoje(),bh=document.getElementById('btnHoje');
+  if(L&&ficha(L)){bh.style.display='block';bh.textContent=`Abrir ficha de hoje: ${nomeFicha(L)}`}else bh.style.display='none';
   const h=registros.slice(0,8);
-  document.getElementById('histList').innerHTML=h.length?h.map(r=>{
-    const em=r.tipo==='treino'?'🏋️':'🚶‍♀️';
-    const tit=r.tipo==='treino'?(treinos[r.treino]||'Treino '+r.treino):`Cardio · ${r.dados?.tipo||''}`;
-    const det=r.tipo==='treino'?`${(r.dados?.exercicios||[]).filter(e=>e.feito).length} exercícios feitos`:`${r.duracao_min||0} minutos`;
-    return `<div class="hist-item"><div class="hist-ic">${em}</div><div><b>${tit}</b><span>${fmtData(r.data)} · ${det}</span></div></div>`;
-  }).join(''):'<div class="empty">Seus treinos vão aparecer aqui. Bora começar? 💪</div>';
+  document.getElementById('histList').innerHTML=h.length?h.map(itemCurto).join(''):'<div class="empty">Seus treinos vão aparecer aqui. Bora começar? 💪</div>';
+}
+function itemCurto(r){
+  const em=r.tipo==='treino'?'🏋️':'🚶‍♀️';
+  const tit=r.tipo==='treino'?nomeFicha(r.treino):`Cardio · ${r.dados?.tipo||''}`;
+  let det=r.tipo==='treino'?`${(r.dados?.exercicios||[]).filter(e=>e.feito).length} exercícios feitos`:`${r.duracao_min||0} minutos`;
+  if(r.dor_antes!=null||r.dor_depois!=null)det+=` · dor ${r.dor_antes??'–'}→${r.dor_depois??'–'}`;
+  return `<div class="hist-item"><div class="hist-ic">${em}</div><div><b>${esc(tit)}</b><span>${fmtData(r.data)} · ${esc(det)}</span></div></div>`;
 }
 function setStatus(id,ok){
   const el=document.getElementById(id);
@@ -468,63 +574,110 @@ function setStatus(id,ok){
 function diasSemana(){
   const nomes=['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
   const d=new Date();const dow=d.getDay();
-  const seg=new Date(d);seg.setDate(d.getDate()-((dow+6)%7)); // segunda desta semana
+  const seg=new Date(d);seg.setDate(d.getDate()-((dow+6)%7));
   return Array.from({length:7},(_,i)=>{
     const x=new Date(seg);x.setDate(seg.getDate()+i);
-    return{nome:nomes[x.getDay()],num:x.getDate(),key:`${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}-${String(x.getDate()).padStart(2,'0')}`};
+    return{nome:nomes[x.getDay()],num:x.getDate(),key:chaveData(x)};
   });
+}
+
+// ══ PLANO (fase, orientação, aviso) ══
+function renderPlano(){
+  const box=document.getElementById('planoBox');
+  if(!plano){box.style.display='none';document.getElementById('fichaParar').style.display='none';document.getElementById('planoRodape').textContent='';return}
+  box.style.display='block';
+  document.getElementById('planoFase').textContent=plano.fase||'';
+  document.getElementById('planoSub').textContent=plano.subtitulo||'';
+  const po=document.getElementById('planoOrient');po.style.display=plano.orientacao?'block':'none';po.querySelector('span').textContent=plano.orientacao||'';
+  const pp=document.getElementById('planoParar');pp.style.display=plano.aviso_parar?'block':'none';pp.querySelector('span').textContent=plano.aviso_parar||'';
+  const fp=document.getElementById('fichaParar');fp.style.display=plano.aviso_parar?'block':'none';fp.querySelector('span').textContent=plano.aviso_parar||'';
+  document.getElementById('planoRodape').textContent=plano.rodape||'';
 }
 
 // ══ TREINO ══
 function renderTreinoCards(){
-  document.getElementById('treinoCards').innerHTML=['A','B','C','D','E'].map(L=>{
-    const n=exercicios.filter(e=>e.treino===L).length;
-    return `<button class="treino-card" onclick="abrirFicha('${L}')">
-      <div class="letra">${L}</div>
-      <div class="tit"><b>${treinos[L]||'Treino '+L}</b><span>${n} exercício${n===1?'':'s'}</span></div>
+  const L0=fichaDeHoje();
+  document.getElementById('treinoCards').innerHTML=fichas.length?fichas.map(f=>{
+    const n=exDaFicha(f.letra).length;
+    return `<button class="treino-card ${f.letra===L0?'hoje':''}" onclick="abrirFicha('${esc(f.letra)}')">
+      <div class="letra dia">${esc(f.letra)}</div>
+      <div class="tit"><b>${esc(f.titulo||'')}${f.letra===L0?'<span class="tag-hoje">HOJE</span>':''}</b><span class="desc">${esc(f.descricao||'')}</span><span>${n} exercício${n===1?'':'s'}</span></div>
       <span class="arr">›</span></button>`;
-  }).join('');
+  }).join(''):'<div class="empty">Nenhuma ficha encontrada.</div>';
 }
-let feitos={}, cargasSessao={};
+function abrirFichaHoje(){const L=fichaDeHoje();if(L)abrirFicha(L)}
 function abrirFicha(L){
-  fichaAtual=L;feitos={};cargasSessao={};
+  fichaAtual=L;feitos={};cargasSessao={};dor={antes:null,depois:null};
+  ['dorAntes','dorDepois'].forEach(i=>document.getElementById(i).value=0);
+  document.getElementById('dorAntesV').textContent='–';document.getElementById('dorDepoisV').textContent='–';
+  document.getElementById('anotacao').value='';
   document.getElementById('sheet').classList.add('open');
   renderFicha();
-  window.scrollTo(0,0);
+  document.getElementById('sheet').scrollTop=0;
 }
-function fecharFicha(){document.getElementById('sheet').classList.remove('open');fichaAtual=null}
+function fecharFicha(){
+  const algo=Object.values(feitos).some(Boolean)||dor.antes!=null||dor.depois!=null||document.getElementById('anotacao').value.trim();
+  if(algo&&!confirm('Sair sem concluir? O que foi marcado nesta ficha não será salvo.'))return;
+  pararDescanso();
+  document.getElementById('sheet').classList.remove('open');fichaAtual=null;
+}
+function setDor(q,v){
+  dor[q]=parseInt(v);
+  document.getElementById(q==='antes'?'dorAntesV':'dorDepoisV').textContent=v;
+}
 function renderFicha(){
-  const L=fichaAtual;const exs=exercicios.filter(e=>e.treino===L);
-  document.getElementById('fichaTit').textContent=treinos[L]||'Treino '+L;
-  document.getElementById('fichaSub').textContent=`${exs.length} exercício${exs.length===1?'':'s'}`;
-  document.getElementById('exList').innerHTML=exs.length?exs.map(e=>{
+  const L=fichaAtual;const f=ficha(L)||{};const exs=exDaFicha(L);
+  document.getElementById('fichaTit').textContent=nomeFicha(L);
+  document.getElementById('fichaSub').textContent=`${f.descricao?f.descricao+' · ':''}${exs.length} exercício${exs.length===1?'':'s'}`;
+  document.getElementById('exList').innerHTML=exs.length?exs.map((e,i)=>{
     const done=!!feitos[e.id];
     const carga=cargasSessao[e.id]!==undefined?cargasSessao[e.id]:(e.carga||'');
     return `<div class="ex-item ${done?'done':''}" id="ex-${e.id}">
       <div class="ex-top">
-        <button class="ex-check" onclick="toggleFeito(${e.id})">${done?'✓':''}</button>
+        <button class="ex-check" onclick="toggleFeito(${e.id})" aria-label="Marcar como feito">${done?'✓':i+1}</button>
         <div class="ex-info">
-          <div class="ex-nome">${e.nome}</div>
-          <div class="ex-meta">${e.series||3} séries × ${e.reps||'12'} repetições</div>
+          <div class="ex-nome">${esc(e.nome)}</div>
+          <div class="ex-presc">${esc(prescDe(e))}</div>
+          ${e.obs?`<div class="ex-obs">${esc(e.obs)}</div>`:''}
         </div>
         <button class="ex-edit" onclick="abrirEditEx(${e.id})">✏️</button>
       </div>
-      <div class="ex-carga">
-        <label>Carga</label>
-        <input value="${carga}" placeholder="kg" onchange="cargasSessao[${e.id}]=this.value" inputmode="decimal">
-      </div>
+      ${temSeries(e)?`<div class="ex-carga"><label>Carga</label><input value="${esc(carga)}" placeholder="kg" onchange="cargasSessao[${e.id}]=this.value" inputmode="decimal"></div>`:''}
     </div>`;
-  }).join(''):'<div class="empty">Nenhum exercício ainda.<br>Toque em "+ Adicionar exercício" e cadastre os que seu personal passou. 📋</div>';
+  }).join(''):'<div class="empty">Nenhum exercício nesta ficha.</div>';
   document.getElementById('btnConcluir').disabled=!Object.values(feitos).some(Boolean);
 }
 function toggleFeito(id){feitos[id]=!feitos[id];renderFicha()}
 
+// descanso
+let descTimer=null,descFim=0;
+function descanso(s){
+  pararDescanso();
+  document.getElementById('desc'+s).classList.add('on');
+  descFim=Date.now()+s*1000;
+  const tick=()=>{
+    const rest=Math.max(0,Math.ceil((descFim-Date.now())/1000));
+    document.getElementById('descTempo').textContent=`${Math.floor(rest/60)}:${String(rest%60).padStart(2,'0')}`;
+    if(rest<=0){pararDescanso();if(navigator.vibrate)navigator.vibrate([300,150,300]);toast('Descanso terminado 💪')}
+  };
+  tick();descTimer=setInterval(tick,250);
+}
+function pararDescanso(){
+  if(descTimer)clearInterval(descTimer);descTimer=null;
+  document.getElementById('descTempo').textContent='';
+  ['desc60','desc90'].forEach(i=>document.getElementById(i).classList.remove('on'));
+}
+
 // exercício: novo / editar
+function lerPresc(txt){
+  const m=txt.match(/^\s*(\d+)\s*[×xX]\s*(.+?)\s*$/);
+  return m?{series:parseInt(m[1]),reps:m[2]}:{series:null,reps:null};
+}
 function abrirNovoEx(){
   exEditando=null;
   document.getElementById('modalExTit').textContent='Novo exercício';
   document.getElementById('btnDelEx').style.display='none';
-  ['exNome','exSeries','exReps','exCarga'].forEach(i=>document.getElementById(i).value='');
+  ['exNome','exPresc','exCarga','exObs'].forEach(i=>document.getElementById(i).value='');
   document.getElementById('modalEx').classList.add('open');
 }
 function abrirEditEx(id){
@@ -532,28 +685,25 @@ function abrirEditEx(id){
   exEditando=e;
   document.getElementById('modalExTit').textContent='Editar exercício';
   document.getElementById('btnDelEx').style.display='block';
-  document.getElementById('exNome').value=e.nome;
-  document.getElementById('exSeries').value=e.series||'';
-  document.getElementById('exReps').value=e.reps||'';
+  document.getElementById('exNome').value=e.nome||'';
+  document.getElementById('exPresc').value=prescDe(e);
   document.getElementById('exCarga').value=e.carga||'';
+  document.getElementById('exObs').value=e.obs||'';
   document.getElementById('modalEx').classList.add('open');
 }
 function fecharModalEx(){document.getElementById('modalEx').classList.remove('open')}
 async function salvarEx(){
   const nome=document.getElementById('exNome').value.trim();
   if(!nome){toast('Digite o nome do exercício');return}
-  const body={
-    treino:fichaAtual,nome,
-    series:parseInt(document.getElementById('exSeries').value)||3,
-    reps:document.getElementById('exReps').value.trim()||'12',
-    carga:document.getElementById('exCarga').value.trim()
-  };
+  const prescricao=document.getElementById('exPresc').value.trim();
+  const body={treino:fichaAtual,nome,prescricao,...lerPresc(prescricao),
+    carga:document.getElementById('exCarga').value.trim(),obs:document.getElementById('exObs').value.trim()};
   try{
     if(exEditando){
       await supa(`fit_exercicios?id=eq.${exEditando.id}`,{method:'PATCH',body:JSON.stringify(body)});
       Object.assign(exEditando,body);
     }else{
-      body.ordem=exercicios.filter(e=>e.treino===fichaAtual).length;
+      body.ordem=exDaFicha(fichaAtual).reduce((m,e)=>Math.max(m,e.ordem||0),0)+1;
       const[novo]=await supa('fit_exercicios',{method:'POST',body:JSON.stringify(body)});
       exercicios.push(novo);
     }
@@ -562,7 +712,7 @@ async function salvarEx(){
 }
 async function excluirEx(){
   if(!exEditando)return;
-  if(!confirm('Excluir este exercício?'))return;
+  if(!confirm('Excluir este exercício da ficha?'))return;
   try{
     await supa(`fit_exercicios?id=eq.${exEditando.id}`,{method:'DELETE',prefer:'return=minimal'});
     exercicios=exercicios.filter(e=>e.id!==exEditando.id);
@@ -570,35 +720,41 @@ async function excluirEx(){
   }catch(e){toast('Erro ao excluir 😕')}
 }
 
-// título
+// nome e descrição da ficha
 function editarTitulo(){
-  document.getElementById('titInput').value=treinos[fichaAtual]||'';
+  const f=ficha(fichaAtual)||{};
+  document.getElementById('titInput').value=f.titulo||'';
+  document.getElementById('descInput').value=f.descricao||'';
   document.getElementById('modalTit').classList.add('open');
 }
 async function salvarTitulo(){
-  const v=document.getElementById('titInput').value.trim();if(!v)return;
+  const titulo=document.getElementById('titInput').value.trim();if(!titulo)return;
+  const descricao=document.getElementById('descInput').value.trim();
   try{
-    await supa(`fit_treinos?letra=eq.${fichaAtual}`,{method:'PATCH',body:JSON.stringify({titulo:v})});
-    treinos[fichaAtual]=v;
+    await supa(`fit_treinos?letra=eq.${encodeURIComponent(fichaAtual)}`,{method:'PATCH',body:JSON.stringify({titulo,descricao})});
+    Object.assign(ficha(fichaAtual),{titulo,descricao});
     document.getElementById('modalTit').classList.remove('open');
-    renderFicha();renderTreinoCards();toast('Nome atualizado ✓');
+    renderFicha();renderTreinoCards();toast('Ficha atualizada ✓');
   }catch(e){toast('Erro ao salvar 😕')}
 }
 
 // concluir treino
 async function concluirTreino(){
-  const L=fichaAtual;const exs=exercicios.filter(e=>e.treino===L);
+  const L=fichaAtual;const exs=exDaFicha(L);
   const snapshot=exs.map(e=>({
-    nome:e.nome,series:e.series,reps:e.reps,
-    carga:cargasSessao[e.id]!==undefined?cargasSessao[e.id]:(e.carga||''),
+    nome:e.nome,prescricao:prescDe(e),series:e.series,reps:e.reps,obs:e.obs||'',
+    carga:temSeries(e)?(cargasSessao[e.id]!==undefined?cargasSessao[e.id]:(e.carga||'')):'',
     feito:!!feitos[e.id]
   }));
+  const linha={data:hoje(),tipo:'treino',treino:L,dados:{exercicios:snapshot},
+    dor_antes:dor.antes,dor_depois:dor.depois,anotacao:document.getElementById('anotacao').value.trim()||null};
   try{
     document.getElementById('btnConcluir').disabled=true;
-    await supa('fit_registros',{method:'POST',body:JSON.stringify({
-      data:hoje(),tipo:'treino',treino:L,dados:{exercicios:snapshot}
-    })});
-    // atualiza cargas na ficha pro próximo treino
+    const[salvo]=await supa('fit_registros',{method:'POST',body:JSON.stringify(linha)});
+    registros.unshift(salvo||{...linha,created_at:new Date().toISOString()});
+  }catch(e){console.error(e);toast('Erro ao salvar treino 😕');document.getElementById('btnConcluir').disabled=false;return}
+  // sessao ja gravada; agora leva as cargas novas para a ficha (falha aqui nao repete a sessao)
+  try{
     for(const e of exs){
       const nova=cargasSessao[e.id];
       if(nova!==undefined&&nova!==e.carga){
@@ -606,10 +762,11 @@ async function concluirTreino(){
         e.carga=nova;
       }
     }
-    registros.unshift({data:hoje(),tipo:'treino',treino:L,dados:{exercicios:snapshot},created_at:new Date().toISOString()});
-    fecharFicha();nav('home');renderTudo();
-    toast('Treino concluído! 🔥 Chama acesa!');
-  }catch(e){toast('Erro ao salvar treino 😕');document.getElementById('btnConcluir').disabled=false}
+  }catch(e){console.error(e);setTimeout(()=>toast('Treino salvo, mas a carga da ficha não atualizou'),2600)}
+  feitos={};dor={antes:null,depois:null};document.getElementById('anotacao').value='';
+  pararDescanso();document.getElementById('sheet').classList.remove('open');fichaAtual=null;
+  nav('home');renderTudo();
+  toast('Treino concluído! 🔥 Chama acesa!');
 }
 
 // ══ CARDIO ══
@@ -623,14 +780,12 @@ async function salvarCardio(){
   const nm=TIPOS.find(t=>t[0]===cardioTipo)[2];
   try{
     document.getElementById('btnCardio').disabled=true;
-    await supa('fit_registros',{method:'POST',body:JSON.stringify({
-      data:hoje(),tipo:'cardio',duracao_min:min,dados:{tipo:nm}
-    })});
-    registros.unshift({data:hoje(),tipo:'cardio',duracao_min:min,dados:{tipo:nm},created_at:new Date().toISOString()});
-    document.getElementById('cardioMin').value='';
-    renderTudo();toast(`Cardio salvo! ${min} min 🔥`);
-  }catch(e){toast('Erro ao salvar 😕')}
+    const[salvo]=await supa('fit_registros',{method:'POST',body:JSON.stringify({data:hoje(),tipo:'cardio',duracao_min:min,dados:{tipo:nm}})});
+    registros.unshift(salvo||{data:hoje(),tipo:'cardio',duracao_min:min,dados:{tipo:nm},created_at:new Date().toISOString()});
+  }catch(e){console.error(e);toast('Erro ao salvar 😕');document.getElementById('btnCardio').disabled=false;return}
   document.getElementById('btnCardio').disabled=false;
+  document.getElementById('cardioMin').value='';
+  renderTudo();toast(`Cardio salvo! ${min} min 🔥`);
 }
 function renderCardioList(){
   const semana=diasSemana().map(d=>d.key);
@@ -638,8 +793,84 @@ function renderCardioList(){
   const tot=cs.reduce((s,r)=>s+(r.duracao_min||0),0);
   document.getElementById('cardioList').innerHTML=cs.length?
     `<div style="font-size:13px;color:var(--muted);margin-bottom:8px">Total: <b style="color:var(--green)">${tot} min</b> esta semana</div>`+
-    cs.map(r=>`<div class="hist-item"><div class="hist-ic">🚶‍♀️</div><div><b>${r.dados?.tipo||'Cardio'}</b><span>${fmtData(r.data)} · ${r.duracao_min} min</span></div></div>`).join('')
+    cs.map(r=>`<div class="hist-item"><div class="hist-ic">🚶‍♀️</div><div><b>${esc(r.dados?.tipo||'Cardio')}</b><span>${fmtData(r.data)} · ${r.duracao_min} min</span></div></div>`).join('')
     :'<div class="empty">Nenhum cardio esta semana ainda.</div>';
+}
+
+// ══ HISTÓRICO ══
+function renderHist(){
+  const dia=document.getElementById('histData').value;
+  const lista=dia?registros.filter(r=>r.data===dia):registros;
+  if(!lista.length){document.getElementById('histTudo').innerHTML=`<div class="empty">${dia?'Nenhum registro em '+fmtDataLonga(dia)+'.':'Nenhum registro ainda.'}</div>`;return}
+  let html='',ult='';
+  for(const r of lista){
+    if(r.data!==ult){html+=`<div class="dia-tit">${fmtDataLonga(r.data)}</div>`;ult=r.data}
+    html+=cartaoSessao(r);
+  }
+  document.getElementById('histTudo').innerHTML=html;
+}
+function cartaoSessao(r){
+  if(r.tipo==='cardio')return `<div class="sessao"><div class="cab"><b>🚶‍♀️ Cardio · ${esc(r.dados?.tipo||'')}</b><span>${r.duracao_min||0} min</span></div></div>`;
+  const exs=r.dados?.exercicios||[];
+  const n=exs.filter(e=>e.feito).length;
+  let h=`<div class="sessao"><div class="cab"><b>🏋️ ${esc(nomeFicha(r.treino))}</b><span>${n}/${exs.length} feitos</span></div>`;
+  if(r.dor_antes!=null||r.dor_depois!=null)h+=`<div class="lin">Dor: antes ${r.dor_antes??'–'} · depois ${r.dor_depois??'–'}</div>`;
+  h+=exs.map(e=>`<div class="lin ${e.feito?'feito':''}">${e.feito?'✓':'·'} ${esc(e.nome)}${e.carga?` — ${esc(e.carga)} kg`:''}</div>`).join('');
+  if(r.anotacao)h+=`<div class="lin">📝 ${esc(r.anotacao)}</div>`;
+  return h+'</div>';
+}
+
+// ══ EXPORTAR ══
+function linhasCSV(){
+  const cab=['data','tipo','ficha','exercicio','prescricao','feito','carga_kg','dor_antes','dor_depois','duracao_min','anotacao'];
+  const out=[cab];
+  const ordem=[...registros].sort((a,b)=>a.data<b.data?-1:a.data>b.data?1:String(a.created_at||'').localeCompare(String(b.created_at||'')));
+  for(const r of ordem){
+    const base=[r.data,r.tipo,r.tipo==='treino'?nomeFicha(r.treino):(r.dados?.tipo||'')];
+    const fim=[r.dor_antes??'',r.dor_depois??'',r.duracao_min??'',r.anotacao||''];
+    const exs=r.tipo==='treino'?(r.dados?.exercicios||[]):[];
+    if(!exs.length)out.push([...base,'','','','',...fim]);
+    else exs.forEach(e=>out.push([...base,e.nome||'',e.prescricao||(e.series?`${e.series} × ${e.reps||''}`:''),e.feito?'sim':'nao',e.carga||'',...fim]));
+  }
+  return out;
+}
+function exportarCSV(){
+  if(!registros.length){toast('Nenhum registro para exportar');return}
+  const csv=linhasCSV().map(l=>l.map(v=>{const s=String(v);return /[;"\n\r]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s}).join(';')).join('\r\n');
+  const blob=new Blob(['﻿'+csv],{type:'text/csv;charset=utf-8'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`msfit-historico-${hoje()}.csv`;
+  document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000);
+  toast('CSV baixado ✓');
+}
+function textoResumo(dia){
+  const rs=registros.filter(r=>r.data===dia);
+  let t=`MS FIT — ${fmtDataLonga(dia)}\n`;
+  if(plano&&plano.fase)t+=`${plano.fase}\n`;
+  if(!rs.length)return t+'\nNenhum registro neste dia.';
+  for(const r of [...rs].reverse()){
+    if(r.tipo==='cardio'){t+=`\nCardio · ${r.dados?.tipo||''}: ${r.duracao_min||0} min\n`;continue}
+    const exs=r.dados?.exercicios||[];
+    t+=`\n${nomeFicha(r.treino)} — ${exs.filter(e=>e.feito).length}/${exs.length} feitos\n`;
+    if(r.dor_antes!=null||r.dor_depois!=null)t+=`Dor: antes ${r.dor_antes??'–'} · depois ${r.dor_depois??'–'}\n`;
+    exs.forEach(e=>{t+=`${e.feito?'✓':'·'} ${e.nome} (${e.prescricao||''})${e.carga?' — '+e.carga+' kg':''}\n`});
+    if(r.anotacao)t+=`Observações: ${r.anotacao}\n`;
+  }
+  return t;
+}
+function gerarResumo(){
+  const dia=document.getElementById('histData').value||hoje();
+  document.getElementById('resumoTxt').value=textoResumo(dia);
+  document.getElementById('modalResumo').classList.add('open');
+}
+async function compartilharResumo(){
+  const txt=document.getElementById('resumoTxt').value;
+  try{
+    if(navigator.share){await navigator.share({text:txt});return}
+    await navigator.clipboard.writeText(txt);toast('Resumo copiado ✓');
+  }catch(e){
+    if(e&&e.name==='AbortError')return;
+    const ta=document.getElementById('resumoTxt');ta.removeAttribute('readonly');ta.select();ta.setAttribute('readonly','');toast('Selecione e copie o texto');
+  }
 }
 
 // ══ NAV ══
