@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- Deploy #363 - Trava do caixa no sync: a protecao contra enviar o Caixa Diario com menos dias que o marco (msfarma-caixa-marco) sai da porta de fora (msfarmaSync.syncParaNuvem, so alguns botoes) e passa para dentro do syncParaNuvem, valendo no envio automatico e nas novas tentativas; Cancelar barra so o caixa ate recarregar; marco atualizado so depois de o caixa subir ou ja estar igual na nuvem (antes era gravado antes do envio); excluir um dia baixa o marco em 1. Sem mudanca em dados. Base: #362 778fdac. -->
 <!-- Deploy #362 - Limpeza e visual: card Boletos pagos p/ marcar (argumento sobrando no _kpi exibia var(--green)); coluna Obs do Caixa Diario com largura propria e texto completo ao passar o mouse; campos de texto do modal de edicao do caixa sem passar da borda (box-sizing); removidas corrigirCaixaJulho() e renderPrevisaoSaldo() (codigo morto, 0 chamadas). Sem mudanca em dados, chaves ou sync. Base: #361 d2381b3. -->
 <!-- Deploy #361 - Caixa Diario: campos novos (dinheiro contado e falta/sobra, despesas com motos, descricao das despesas, taxas gravadas); Control/Outros sai do formulario (valores antigos preservados); saldo usa o contado quando houver; gravacao com try/catch e alerta; edicao recalcula totalRec/totalDesp; importador do INFARMA (Faturamento por Periodo, Detalhamento CDI/Transf.) so cria dias que faltam, com previa e backup; importador da planilha de anotacoes completa so dias importados do INFARMA. Base: #360 51bccd0. -->
 <!-- Deploy #360 - Importador OFX: posicao do saldo passa a ser a ultima transacao do arquivo (maior DTPOSTED), nao a DTASOF (que e a data do download). Arquivo de periodo mais antigo nao sobrescreve mais o saldo. Base: #359 51d646d. -->
@@ -164,24 +165,21 @@
     };
   })();
 
-  window.msfarmaProtegeSync = function(){
-    if (typeof msfarmaSync === "undefined" || !msfarmaSync.syncParaNuvem) return;
-    const _push = msfarmaSync.syncParaNuvem;
-    msfarmaSync.syncParaNuvem = async function(){
-      try {
-        const c = JSON.parse(localStorage.getItem("farmacia-caixa-v1") || "[]");
-        const arr = Array.isArray(c) ? c : (c.dias || []);
-        const nLocal = arr.length;
-        const marcoLocal = parseInt(localStorage.getItem("msfarma-caixa-marco") || "0", 10);
-        if (marcoLocal > 0 && nLocal < marcoLocal) {
-          const ok = confirm("ATENCAO — POSSIVEL PERDA DE DADOS\n\nCaixa local: " + nLocal + " dias\nUltimo estado conhecido: " + marcoLocal + " dias\n\nSincronizar vai sobrescrever a nuvem com MENOS dados.\n\nContinuar mesmo assim?");
-          if (!ok) return false;
-        }
-        try { localStorage.setItem("msfarma-caixa-marco", String(nLocal)); } catch (e) {}
-      } catch (e) {}
-      return await _push.apply(this, arguments);
-    };
+  // #363: a trava do caixa saiu daqui (so valia na porta de fora do sync) e foi para dentro do syncParaNuvem.
+  window.msfarmaProtegeSync = function(){};
+  window.msfCaixaDias = function(v){ try { var c = JSON.parse(v || "[]"); var a = Array.isArray(c) ? c : (c && c.dias) || []; return a.length; } catch (e) { return 0; } };
+  window.msfCaixaMarco = function(){ return parseInt(localStorage.getItem("msfarma-caixa-marco") || "0", 10) || 0; };
+  window.msfCaixaTravaOk = function(v){
+    if (window._msfCaixaBarrado) return false;
+    var n = window.msfCaixaDias(v), m = window.msfCaixaMarco();
+    if (m > 0 && n < m && window._msfCaixaLiberadoN !== n) {
+      var ok = confirm("ATENCAO - POSSIVEL PERDA DE DADOS\n\nCaixa local: " + n + " dias\nUltimo estado conhecido: " + m + " dias\n\nEnviar vai sobrescrever a nuvem com MENOS dados.\n\nOK = enviar mesmo assim\nCancelar = nao enviar o caixa (as outras chaves continuam; vale ate recarregar a pagina)");
+      if (!ok) { window._msfCaixaBarrado = true; return false; }
+      window._msfCaixaLiberadoN = n;
+    }
+    return true;
   };
+  window.msfCaixaMarcoAtualiza = function(v){ try { localStorage.setItem("msfarma-caixa-marco", String(window.msfCaixaDias(v))); } catch (e) {} window._msfCaixaLiberadoN = undefined; };
   // Deploy A1 (AUD-FIN-002): automatico silencioso DESLIGADO. O aviso semanal abre o painel depois do PIN.
   window.msfarmaBackupAuto = function(){ return false; };
   window.addEventListener("load", function(){
@@ -6406,7 +6404,9 @@ function salvarSaldoAtual(v){localStorage.setItem('msfarma-saldo-atual',v);rende
 // #362: renderPrevisaoSaldo() removida (codigo morto, 0 chamadas)
 function delCaixa(id){
   if(!confirm("Remover fechamento?"))return;
+  var _antes=loadCaixa().length;
   if(!saveCaixaData(loadCaixa().filter(function(c){return c.id!==id;})))return;
+  if(loadCaixa().length<_antes&&window.msfCaixaMarco){var _m=window.msfCaixaMarco();if(_m>0){try{localStorage.setItem("msfarma-caixa-marco",String(_m-1));}catch(e){}}}
   renderCaixa();showToast("Fechamento removido.","green");
 }
 
@@ -11151,14 +11151,15 @@ const _origRenderSaidas = typeof renderSaidas === 'function' ? renderSaidas : nu
       if(val0 === null) continue;
       var _h=5381,_i=val0.length;while(_i)_h=(_h*33)^val0.charCodeAt(--_i);
       var _fpk=(_h>>>0).toString(36)+":"+val0.length;
-      if(_fp[key]===_fpk){_pul++;continue;}
+      if(_fp[key]===_fpk){_pul++;if(key==="farmacia-caixa-v1"&&window.msfCaixaMarcoAtualiza)window.msfCaixaMarcoAtualiza(val0);continue;}
+      if(key==="farmacia-caixa-v1"&&window.msfCaixaTravaOk&&!window.msfCaixaTravaOk(val0)){_barradas.push(key+" (caixa com menos dias que o marco)");continue;}
       const _flt = window.MSF_SEG ? window.MSF_SEG.filtrarEnvio(key, val0) : { ok:true, valor: val0 };
       if(!_flt.ok){ _barradas.push(key + " (" + _flt.motivo + ")"); continue; }
       const val = _flt.valor;
       let result;
       try { result = await supaUpsert(key, JSON.parse(val)); }
       catch(e) { result = await supaUpsert(key, val); }
-      if(!result){ ok = false; _falhas.push(key); } else {_fp[key]=_fpk;_env++;}
+      if(!result){ ok = false; _falhas.push(key); } else {_fp[key]=_fpk;_env++;if(key==="farmacia-caixa-v1"&&window.msfCaixaMarcoAtualiza)window.msfCaixaMarcoAtualiza(val0);}
     }
     try{localStorage.setItem("msfarma-sync-fp",JSON.stringify(_fp));}catch(e){}
     const _completo = ok && !_barradas.length;
