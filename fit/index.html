@@ -416,10 +416,10 @@ nav button{padding:4px 10px;font-size:13px}
 <script>
 // ══ SUPABASE ══
 const SUPA_URL='https://aydzadpymxkcygquixgv.supabase.co';
-const SUPA_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF5ZHphZHB5bXhrY3lncXVpeGd2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODA1MDQxMzQsImV4cCI6MjA5NjA4MDEzNH0.LiBxr2Eu6QAPXSLJ93sDLxsaKZIKR_4XFVtbSMhkX0s';
+const SUPA_KEY='sb_publishable_VYdgoTKL9nVBIkmAKs2Uhw_NkcPx0e5';
 
 // ══ LOGIN (supabase-js) — mesmo usuario do GestaoMS e da Cotacao. Sessao guardada no aparelho. ══
-// O apikey continua sendo a chave anon; o Authorization leva o token da sessao.
+// apikey = chave publishable (sb_publishable_, desde 11/12/2026); o Authorization leva o token da sessao.
 const sbAuth=window.supabase?window.supabase.createClient(SUPA_URL,SUPA_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}}):null;
 let iniciado=false;
 function mostrarLogin(msg){
