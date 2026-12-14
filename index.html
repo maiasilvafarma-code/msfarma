@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- Deploy #364 - Domingo fechado desde 13/12/2026: regra central (MSF_DOM_FECHADO_DESDE, msfLojaAberta, msfDiasAbertosMes). Analise: projecao, break-even e necessario por dia contam so dias abertos. Projecao do proximo mes tira domingos da base. Meta Diaria (semana/mes) usa dias abertos; ranking de dias sem Dom. Antes de 13/12 nada muda. -->
 <!-- Deploy #363 - Trava do caixa no sync: a protecao contra enviar o Caixa Diario com menos dias que o marco (msfarma-caixa-marco) sai da porta de fora (msfarmaSync.syncParaNuvem, so alguns botoes) e passa para dentro do syncParaNuvem, valendo no envio automatico e nas novas tentativas; Cancelar barra so o caixa ate recarregar; marco atualizado so depois de o caixa subir ou ja estar igual na nuvem (antes era gravado antes do envio); excluir um dia baixa o marco em 1. Sem mudanca em dados. Base: #362 778fdac. -->
 <!-- Deploy #362 - Limpeza e visual: card Boletos pagos p/ marcar (argumento sobrando no _kpi exibia var(--green)); coluna Obs do Caixa Diario com largura propria e texto completo ao passar o mouse; campos de texto do modal de edicao do caixa sem passar da borda (box-sizing); removidas corrigirCaixaJulho() e renderPrevisaoSaldo() (codigo morto, 0 chamadas). Sem mudanca em dados, chaves ou sync. Base: #361 d2381b3. -->
 <!-- Deploy #361 - Caixa Diario: campos novos (dinheiro contado e falta/sobra, despesas com motos, descricao das despesas, taxas gravadas); Control/Outros sai do formulario (valores antigos preservados); saldo usa o contado quando houver; gravacao com try/catch e alerta; edicao recalcula totalRec/totalDesp; importador do INFARMA (Faturamento por Periodo, Detalhamento CDI/Transf.) so cria dias que faltam, com previa e backup; importador da planilha de anotacoes completa so dias importados do INFARMA. Base: #360 51bccd0. -->
@@ -3513,6 +3514,17 @@ function loadMeta(){
   return parseFloat(v)||0;
 }
 
+// Deploy #364 - Domingo fechado desde 13/12/2026 (regra central)
+window.MSF_DOM_FECHADO_DESDE="2026-12-13";
+function msfIso(dt){return dt.getFullYear()+"-"+String(dt.getMonth()+1).padStart(2,"0")+"-"+String(dt.getDate()).padStart(2,"0");}
+function msfLojaAberta(iso){var dt=new Date(iso+"T12:00:00");if(dt.getDay()===0&&iso>=window.MSF_DOM_FECHADO_DESDE)return false;return true;}
+function msfDiasAbertosMes(ym,depoisDoDia){var p=ym.split("-").map(Number);var n=new Date(p[0],p[1],0).getDate();var c=0;for(var d=(depoisDoDia||0)+1;d<=n;d++){if(msfLojaAberta(ym+"-"+String(d).padStart(2,"0")))c++;}return c;}
+function msfMetaRefFat(vm,chave,metaDia){
+  if(vm==="semana"){var c=0;var dt=new Date(chave+"T12:00:00");for(var i=0;i<7;i++){if(msfLojaAberta(msfIso(dt)))c++;dt.setDate(dt.getDate()+1);}return metaDia*c;}
+  if(vm==="mes"){var p=chave.split("-").map(Number);var n=new Date(p[0],p[1],0).getDate();var ab=msfDiasAbertosMes(chave);return metaDia*(ab<n?ab:30);}
+  return metaDia;
+}
+function msfDomingoFechadoHoje(){return msfIso(new Date())>=window.MSF_DOM_FECHADO_DESDE;}
 function renderAnalise(){
   const selEl=document.getElementById('an-month');
   if(!selEl)return;
@@ -3541,7 +3553,8 @@ function renderAnalise(){
   const diasComVenda=new Set(eM.map(e=>e.date)).size;
   const diasPassados=m===curMonth()?new Date().getDate():diasNoMes;
   const mediadiaria=diasComVenda>0?totalE/diasComVenda:0;
-  const projecao=mediadiaria*diasNoMes;
+  const diasAbertosMes=msfDiasAbertosMes(m);
+  const projecao=mediadiaria*diasAbertosMes;
   const custoFixoMensal=msfCustoFixoReal(); // base do Excel importado
 
   // ── KPIs ──────────────────────────────────────────
@@ -3556,7 +3569,7 @@ function renderAnalise(){
 
   // ── SAÚDE FINANCEIRA ──────────────────────────────
   const cobertura=custoFixoMensal>0?(totalE/custoFixoMensal):0;
-  const breakEvenDia=custoFixoMensal/diasNoMes;
+  const breakEvenDia=diasAbertosMes>0?custoFixoMensal/diasAbertosMes:0;
   const coberturaColor=cobertura>=2?'var(--green)':cobertura>=1?'var(--yellow)':'var(--red)';
   const items=[
     {l:'Cobertura do custo fixo',v:cobertura.toFixed(1)+'x',c:coberturaColor,
@@ -3584,7 +3597,7 @@ function renderAnalise(){
     const pctProj=Math.min((projecao/meta*100),100);
     const barColor=pctReal>=100?'var(--green)':pctReal>=70?'var(--yellow)':'var(--red)';
     const faltam=Math.max(meta-totalE,0);
-    const diasRestantes=diasNoMes-diasPassados;
+    const diasRestantes=msfDiasAbertosMes(m,diasPassados);
     const necessarioPorDia=diasRestantes>0?faltam/diasRestantes:0;
     metaEl.innerHTML='<div class="chart-title"><i class="ti ti-target" style="font-size:13px;color:#a78bfa"></i> Meta de faturamento — '+monthLabel(m)+'</div>'
       +'<div style="display:flex;justify-content:space-between;margin-bottom:6px">'
@@ -3599,11 +3612,11 @@ function renderAnalise(){
       +'<div style="background:var(--surface2);border-radius:var(--r);padding:10px 14px;margin-bottom:10px">'
       +'<div style="font-size:12px;color:var(--text2);margin-bottom:4px">📈 Projeção para fim do mês</div>'
       +'<div style="font-size:18px;font-weight:700;color:'+(projecao>=meta?'var(--green)':'var(--yellow)')+'">'+fmtCur(projecao)+'</div>'
-      +'<div style="font-size:11px;color:var(--text3);margin-top:2px">'+pctProj.toFixed(0)+'% da meta · baseado na média de '+fmtCur(mediadiaria)+'/dia</div>'
+      +'<div style="font-size:11px;color:var(--text3);margin-top:2px">'+pctProj.toFixed(0)+'% da meta · baseado na média de '+fmtCur(mediadiaria)+'/dia × '+diasAbertosMes+' dias abertos</div>'
       +'</div>'
       +(faltam>0&&diasRestantes>0?
         '<div style="background:var(--yellow-dim);border:1px solid var(--yellow-border);border-radius:var(--r);padding:10px 14px">'
-        +'<div style="font-size:12px;color:var(--yellow)">Para atingir a meta nos '+diasRestantes+' dias restantes:</div>'
+        +'<div style="font-size:12px;color:var(--yellow)">Para atingir a meta nos '+diasRestantes+' dias abertos restantes:</div>'
         +'<div style="font-size:16px;font-weight:700;color:var(--yellow);margin-top:2px">'+fmtCur(necessarioPorDia)+'/dia</div>'
         +'</div>':'<div style="background:var(--green-dim);border:1px solid var(--green-border);border-radius:var(--r);padding:10px 14px;color:var(--green);font-weight:600;font-size:13px">✓ Meta atingida!</div>');
   } else {
@@ -3664,7 +3677,7 @@ function renderAnalise(){
       msg:'O delivery aumentou muito o faturamento bruto, mas comissões de 25-30% das plataformas podem reduzir a margem real. Calcule o lucro líquido por canal.'});
   }
   // Meta
-  const diasRestantes2=diasNoMes-diasPassados;
+  const diasRestantes2=msfDiasAbertosMes(m,diasPassados);
   const faltam2=Math.max(meta-totalE,0);
   const necessarioPorDia=diasRestantes2>0?faltam2/diasRestantes2:0;
   if(meta>0&&projecao<meta*0.8){
@@ -8292,12 +8305,13 @@ function renderProjecao(){
   const proxDate=new Date(hoje.getFullYear(),hoje.getMonth()+1,1);
   const proxM=proxDate.toISOString().substring(0,7);
   const proxLabel=monthLabel(proxM);
+  const semDomProx=msfDiasAbertosMes(proxM)<new Date(proxDate.getFullYear(),proxDate.getMonth()+1,0).getDate();
   // Média dos últimos 3 meses
   const ultimos3=[];
   for(let i=1;i<=3;i++){
     const d=new Date(hoje.getFullYear(),hoje.getMonth()-i,1);
     const ym=d.toISOString().substring(0,7);
-    const rec=D.entradas.filter(x=>x.date&&x.date.startsWith(ym)).reduce((s,x)=>s+x.val,0);
+    const rec=D.entradas.filter(x=>x.date&&x.date.startsWith(ym)&&!(semDomProx&&new Date(x.date+"T12:00:00").getDay()===0)).reduce((s,x)=>s+x.val,0);
     if(rec>0)ultimos3.push(rec);
   }
   if(!ultimos3.length){el.innerHTML='<div class="chart-title"><i class="ti ti-trending-up" style="font-size:13px;color:#a78bfa"></i> Projeção próximo mês</div><div style="text-align:center;padding:1.5rem;color:var(--text3)">Dados insuficientes para projeção.</div>';return;}
@@ -8330,7 +8344,7 @@ function renderProjecao(){
         +'<div style="font-size:12px;color:'+(mg>=30?'var(--green)':mg>=10?'var(--yellow)':'var(--red)')+'">Margem: '+mg.toFixed(1)+'%</div>'
         +'</div>';
     }).join('')+'</div>'
-    +'<div style="font-size:12px;color:var(--text3)">* Baseado na média de '+fmtCur(media)+'/mês (últimos '+ultimos3.length+' meses). Custo fixo projetado: '+fmtCur(custoFixo)+'.</div>';
+    +'<div style="font-size:12px;color:var(--text3)">* Baseado na média de '+fmtCur(media)+'/mês (últimos '+ultimos3.length+' meses). Custo fixo projetado: '+fmtCur(custoFixo)+'.'+(semDomProx?" Domingos fora da base: loja fechada aos domingos desde 13/12/2026.":"")+'</div>';
 }
 
 // PDF ─────────────────────────────────────────────────
@@ -8694,7 +8708,7 @@ function renderDashboard(){
   // Ticket médio e ranking
   const fatDados=(()=>{try{var r=localStorage.getItem('msfarma-fatur-dia');return r?JSON.parse(r):null;}catch(e){return null;}})();
   const ticketMedio=(()=>{if(!fatDados||!fatDados.dias||!fatDados.dias.length)return 0;var diasComQtd=fatDados.dias.filter(function(d){return d.qtd&&d.qtd>0;});if(!diasComQtd.length)return 0;var total=diasComQtd.reduce(function(s,d){return s+d.total;},0);var qtd=diasComQtd.reduce(function(s,d){return s+d.qtd;},0);return qtd>0?total/qtd:0;})();
-  const rankingDias=(()=>{if(!fatDados||!fatDados.dias||!fatDados.dias.length)return [];var nomes=['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];var soma=[0,0,0,0,0,0,0];var cont=[0,0,0,0,0,0,0];fatDados.dias.forEach(function(d){var dt=new Date(d.data+'T12:00:00');var dw=dt.getDay();soma[dw]+=d.total;cont[dw]++;});return nomes.map(function(n,i){return{nome:n,media:cont[i]>0?soma[i]/cont[i]:0};}).sort(function(a,b){return b.media-a.media;});})();
+  const rankingDias=(()=>{if(!fatDados||!fatDados.dias||!fatDados.dias.length)return [];var nomes=['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];var soma=[0,0,0,0,0,0,0];var cont=[0,0,0,0,0,0,0];fatDados.dias.forEach(function(d){var dt=new Date(d.data+'T12:00:00');var dw=dt.getDay();soma[dw]+=d.total;cont[dw]++;});return nomes.map(function(n,i){return{nome:n,media:cont[i]>0?soma[i]/cont[i]:0};}).filter(function(x,i){return !(i===0&&msfDomingoFechadoHoje());}).sort(function(a,b){return b.media-a.media;});})();
 
   // Vence hoje e próximos 3 dias
   const venceHoje=[...D.boletos.filter(b=>!b.paid&&b.due&&b.due===todayStr).map(b=>({desc:b.sup,val:b.val,tipo:'Boleto'})),...D.saidas.filter(s=>!s.paid&&s.date&&s.date===todayStr).map(s=>({desc:s.desc,val:s.val,tipo:'Despesa'}))];
@@ -8735,7 +8749,7 @@ function renderDashboard(){
 
     // Meta diária
     +'<div class="chart-card"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px"><div class="chart-title" style="margin:0">📈 Meta Diária de Vendas</div><div style="display:flex;gap:6px"><button onclick="editMetaDia()" style="background:none;border:1px solid var(--border);border-radius:6px;padding:3px 10px;color:var(--text);font-size:.75rem;cursor:pointer">✏️ Meta: '+fmtCur(metaDia)+'/dia</button><button onclick="document.getElementById(\047inp-relacao-vendas-html\047).click()" style="background:var(--green-dim);border:1px solid var(--green-border);border-radius:6px;padding:3px 10px;color:var(--green);font-size:.75rem;cursor:pointer">📥 Importar</button></div></div>'
-    +(function(){var raw=localStorage.getItem('msfarma-fatur-dia');if(!raw)return '<div style="color:var(--text3);font-size:.82rem;text-align:center;padding:12px">📂 Importe a Relação de Vendas para ver o histórico.</div>';var dados=JSON.parse(raw);if(!dados||!dados.dias||!dados.dias.length)return '';var vm=localStorage.getItem('msfarma-fat-view')||'dia';var mesesAbr=['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];function getWeekKey(d){var dt=new Date(d+'T12:00:00');var day=dt.getDay()||7;dt.setDate(dt.getDate()-day+1);return dt.toISOString().slice(0,10);}function getWeekLabel(wk){var dt=new Date(wk+'T12:00:00');var dt2=new Date(wk+'T12:00:00');dt2.setDate(dt2.getDate()+6);return dt.getDate()+'/'+String(dt.getMonth()+1).padStart(2,'0')+'-'+dt2.getDate()+'/'+String(dt2.getMonth()+1).padStart(2,'0');}function getMonthLabel(mk){var parts=mk.split('-');return mesesAbr[parseInt(parts[1])-1]+'/'+parts[0].slice(2);}var grupos=[];if(vm==='dia'){var mesAtual=curMonth();grupos=dados.dias.filter(function(d){return d.data.startsWith(mesAtual);}).map(function(d){return{label:d.data.slice(8,10)+'/'+d.data.slice(5,7),total:d.total,data:d.data};});}else if(vm==='semana'){var wmap={};dados.dias.forEach(function(d){var k=getWeekKey(d.data);if(!wmap[k])wmap[k]={label:getWeekLabel(k),total:0,data:k};wmap[k].total+=d.total;});grupos=Object.values(wmap).sort(function(a,b){return a.data.localeCompare(b.data);});}else{var mmap={};dados.dias.forEach(function(d){var k=d.data.slice(0,7);if(!mmap[k])mmap[k]={label:getMonthLabel(k),total:0,data:k};mmap[k].total+=d.total;});grupos=Object.values(mmap).sort(function(a,b){return a.data.localeCompare(b.data);});}var metaRef=vm==='semana'?metaDia*7:vm==='mes'?metaDia*30:metaDia;var out='<div style="margin-top:2px"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px"><span style="font-size:.72rem;color:var(--text3)">'+(dados.periodo&&dados.periodo.de?dados.periodo.de+' a '+dados.periodo.ate:(grupos.length?grupos[0].label+' a '+grupos[grupos.length-1].label:''))+'</span><div style="display:flex;gap:4px">'+['dia','semana','mes'].map(function(v){var lbl=v==='dia'?'Dia':v==='semana'?'Semana':'Mês';var active=vm===v;return'<button data-v="'+v+'" onclick="setFatView(this.dataset.v)" style="padding:2px 9px;font-size:.72rem;border-radius:12px;border:1px solid var(--border);cursor:pointer;background:'+(active?'var(--green)':'var(--surface2)')+';color:'+(active?'#111':'var(--text)')+';font-weight:'+(active?'700':'400')+'">'+lbl+'</button>';}).join('')+'</div></div><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(60px,1fr));gap:4px">'+grupos.map(function(g){var p=g.total/metaRef*100;var c=p>=100?'var(--green)':p>=70?'var(--yellow)':'var(--red)';var ico=p>=100?'✅':p>=70?'🟡':'🔴';return'<div style="background:var(--surface2);border-radius:6px;padding:4px;text-align:center"><div style="font-size:.65rem;color:var(--text3)">'+g.label+'</div><div style="font-size:.78rem;font-weight:700;color:'+c+'">'+ico+' R$'+Math.round(g.total).toLocaleString('pt-BR')+'</div><div style="font-size:.6rem;color:'+c+'">'+p.toFixed(0)+'%</div></div>';}).join('')+'</div></div>';return out;})()
+    +(function(){var raw=localStorage.getItem('msfarma-fatur-dia');if(!raw)return '<div style="color:var(--text3);font-size:.82rem;text-align:center;padding:12px">📂 Importe a Relação de Vendas para ver o histórico.</div>';var dados=JSON.parse(raw);if(!dados||!dados.dias||!dados.dias.length)return '';var vm=localStorage.getItem('msfarma-fat-view')||'dia';var mesesAbr=['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];function getWeekKey(d){var dt=new Date(d+'T12:00:00');var day=dt.getDay()||7;dt.setDate(dt.getDate()-day+1);return dt.toISOString().slice(0,10);}function getWeekLabel(wk){var dt=new Date(wk+'T12:00:00');var dt2=new Date(wk+'T12:00:00');dt2.setDate(dt2.getDate()+6);return dt.getDate()+'/'+String(dt.getMonth()+1).padStart(2,'0')+'-'+dt2.getDate()+'/'+String(dt2.getMonth()+1).padStart(2,'0');}function getMonthLabel(mk){var parts=mk.split('-');return mesesAbr[parseInt(parts[1])-1]+'/'+parts[0].slice(2);}var grupos=[];if(vm==='dia'){var mesAtual=curMonth();grupos=dados.dias.filter(function(d){return d.data.startsWith(mesAtual);}).map(function(d){return{label:d.data.slice(8,10)+'/'+d.data.slice(5,7),total:d.total,data:d.data};});}else if(vm==='semana'){var wmap={};dados.dias.forEach(function(d){var k=getWeekKey(d.data);if(!wmap[k])wmap[k]={label:getWeekLabel(k),total:0,data:k};wmap[k].total+=d.total;});grupos=Object.values(wmap).sort(function(a,b){return a.data.localeCompare(b.data);});}else{var mmap={};dados.dias.forEach(function(d){var k=d.data.slice(0,7);if(!mmap[k])mmap[k]={label:getMonthLabel(k),total:0,data:k};mmap[k].total+=d.total;});grupos=Object.values(mmap).sort(function(a,b){return a.data.localeCompare(b.data);});}var metaRef=vm==='semana'?metaDia*7:vm==='mes'?metaDia*30:metaDia;var out='<div style="margin-top:2px"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px"><span style="font-size:.72rem;color:var(--text3)">'+(dados.periodo&&dados.periodo.de?dados.periodo.de+' a '+dados.periodo.ate:(grupos.length?grupos[0].label+' a '+grupos[grupos.length-1].label:''))+'</span><div style="display:flex;gap:4px">'+['dia','semana','mes'].map(function(v){var lbl=v==='dia'?'Dia':v==='semana'?'Semana':'Mês';var active=vm===v;return'<button data-v="'+v+'" onclick="setFatView(this.dataset.v)" style="padding:2px 9px;font-size:.72rem;border-radius:12px;border:1px solid var(--border);cursor:pointer;background:'+(active?'var(--green)':'var(--surface2)')+';color:'+(active?'#111':'var(--text)')+';font-weight:'+(active?'700':'400')+'">'+lbl+'</button>';}).join('')+'</div></div><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(60px,1fr));gap:4px">'+grupos.map(function(g){var p=g.total/msfMetaRefFat(vm,g.data,metaDia)*100;var c=p>=100?'var(--green)':p>=70?'var(--yellow)':'var(--red)';var ico=p>=100?'✅':p>=70?'🟡':'🔴';return'<div style="background:var(--surface2);border-radius:6px;padding:4px;text-align:center"><div style="font-size:.65rem;color:var(--text3)">'+g.label+'</div><div style="font-size:.78rem;font-weight:700;color:'+c+'">'+ico+' R$'+Math.round(g.total).toLocaleString('pt-BR')+'</div><div style="font-size:.6rem;color:'+c+'">'+p.toFixed(0)+'%</div></div>';}).join('')+'</div></div>';return out;})()
     +'</div>'
 
     // Ticket médio
