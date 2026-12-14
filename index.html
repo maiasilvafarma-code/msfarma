@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- Deploy #365 - Meta de faturamento (Analise): campo Meta aceita digitacao (loadMeta nao sobrescreve com o campo em foco); quando as Entradas do mes estao abaixo da Relacao de Vendas, realizado, projecao, necessario por dia e alerta usam a Relacao de Vendas (msfVendasMesRV), com a fonte indicada. KPIs e saldo continuam nas Entradas. -->
 <!-- Deploy #364 - Domingo fechado desde 13/12/2026: regra central (MSF_DOM_FECHADO_DESDE, msfLojaAberta, msfDiasAbertosMes). Analise: projecao, break-even e necessario por dia contam so dias abertos. Projecao do proximo mes tira domingos da base. Meta Diaria (semana/mes) usa dias abertos; ranking de dias sem Dom. Antes de 13/12 nada muda. -->
 <!-- Deploy #363 - Trava do caixa no sync: a protecao contra enviar o Caixa Diario com menos dias que o marco (msfarma-caixa-marco) sai da porta de fora (msfarmaSync.syncParaNuvem, so alguns botoes) e passa para dentro do syncParaNuvem, valendo no envio automatico e nas novas tentativas; Cancelar barra so o caixa ate recarregar; marco atualizado so depois de o caixa subir ou ja estar igual na nuvem (antes era gravado antes do envio); excluir um dia baixa o marco em 1. Sem mudanca em dados. Base: #362 778fdac. -->
 <!-- Deploy #362 - Limpeza e visual: card Boletos pagos p/ marcar (argumento sobrando no _kpi exibia var(--green)); coluna Obs do Caixa Diario com largura propria e texto completo ao passar o mouse; campos de texto do modal de edicao do caixa sem passar da borda (box-sizing); removidas corrigirCaixaJulho() e renderPrevisaoSaldo() (codigo morto, 0 chamadas). Sem mudanca em dados, chaves ou sync. Base: #361 d2381b3. -->
@@ -3510,6 +3511,7 @@ function saveMeta(){
 function loadMeta(){
   const v=localStorage.getItem('farmacia-meta');
   const el=document.getElementById('an-meta');
+  if(el&&document.activeElement===el)return parseFloat(el.value)||0;
   if(el&&v)el.value=v;
   return parseFloat(v)||0;
 }
@@ -3525,6 +3527,8 @@ function msfMetaRefFat(vm,chave,metaDia){
   return metaDia;
 }
 function msfDomingoFechadoHoje(){return msfIso(new Date())>=window.MSF_DOM_FECHADO_DESDE;}
+// Deploy #365 - vendas do mes pela Relacao de Vendas (msfarma-fatur-dia), usada na Meta quando as Entradas estao atrasadas
+function msfVendasMesRV(ym){var r={total:0,dias:0,media:0,ultimoDia:0};try{var d=JSON.parse(localStorage.getItem("msfarma-fatur-dia")||"null");if(!d||!d.dias)return r;d.dias.forEach(function(x){if(x&&x.data&&x.data.indexOf(ym)===0&&x.total>0){r.total+=x.total;r.dias++;var n=parseInt(x.data.slice(8,10),10);if(n>r.ultimoDia)r.ultimoDia=n;}});r.media=r.dias>0?r.total/r.dias:0;}catch(e){}return r;}
 function renderAnalise(){
   const selEl=document.getElementById('an-month');
   if(!selEl)return;
@@ -3555,6 +3559,13 @@ function renderAnalise(){
   const mediadiaria=diasComVenda>0?totalE/diasComVenda:0;
   const diasAbertosMes=msfDiasAbertosMes(m);
   const projecao=mediadiaria*diasAbertosMes;
+  const rvMeta=msfVendasMesRV(m);
+  const metaUsaRV=rvMeta.total>totalE;
+  const realMeta=metaUsaRV?rvMeta.total:totalE;
+  const mediaMeta=metaUsaRV?rvMeta.media:mediadiaria;
+  const diasRefMeta=metaUsaRV?Math.max(rvMeta.ultimoDia,0):diasPassados;
+  const projMeta=metaUsaRV?rvMeta.total+rvMeta.media*msfDiasAbertosMes(m,rvMeta.ultimoDia):projecao;
+  const fonteMeta=metaUsaRV?" · fonte: Relação de Vendas até "+String(rvMeta.ultimoDia).padStart(2,"0")+"/"+m.slice(5,7)+" (Entradas do mês atrasadas)":"";
   const custoFixoMensal=msfCustoFixoReal(); // base do Excel importado
 
   // ── KPIs ──────────────────────────────────────────
@@ -3592,17 +3603,17 @@ function renderAnalise(){
   // ── META DO MÊS ───────────────────────────────────
   const metaEl=document.getElementById('an-meta-card');
   if(meta>0){
-    const pct=Math.min((totalE/meta*100),100);
-    const pctReal=(totalE/meta*100);
-    const pctProj=Math.min((projecao/meta*100),100);
+    const pct=Math.min((realMeta/meta*100),100);
+    const pctReal=(realMeta/meta*100);
+    const pctProj=Math.min((projMeta/meta*100),100);
     const barColor=pctReal>=100?'var(--green)':pctReal>=70?'var(--yellow)':'var(--red)';
-    const faltam=Math.max(meta-totalE,0);
-    const diasRestantes=msfDiasAbertosMes(m,diasPassados);
+    const faltam=Math.max(meta-realMeta,0);
+    const diasRestantes=msfDiasAbertosMes(m,diasRefMeta);
     const necessarioPorDia=diasRestantes>0?faltam/diasRestantes:0;
     metaEl.innerHTML='<div class="chart-title"><i class="ti ti-target" style="font-size:13px;color:#a78bfa"></i> Meta de faturamento — '+monthLabel(m)+'</div>'
       +'<div style="display:flex;justify-content:space-between;margin-bottom:6px">'
       +'<span style="font-size:13px;color:var(--text2)">Realizado</span>'
-      +'<span style="font-size:14px;font-weight:700;color:'+barColor+'">'+fmtCur(totalE)+' ('+pctReal.toFixed(1)+'%)</span>'
+      +'<span style="font-size:14px;font-weight:700;color:'+barColor+'">'+fmtCur(realMeta)+' ('+pctReal.toFixed(1)+'%)</span>'
       +'</div>'
       +'<div style="background:var(--surface2);border-radius:99px;height:12px;overflow:hidden;margin-bottom:4px">'
       +'<div style="background:'+barColor+';height:100%;width:'+pct+'%;border-radius:99px;transition:width .5s"></div>'
@@ -3611,8 +3622,8 @@ function renderAnalise(){
       +'<span>R$ 0</span><span>Meta: '+fmtCur(meta)+'</span></div>'
       +'<div style="background:var(--surface2);border-radius:var(--r);padding:10px 14px;margin-bottom:10px">'
       +'<div style="font-size:12px;color:var(--text2);margin-bottom:4px">📈 Projeção para fim do mês</div>'
-      +'<div style="font-size:18px;font-weight:700;color:'+(projecao>=meta?'var(--green)':'var(--yellow)')+'">'+fmtCur(projecao)+'</div>'
-      +'<div style="font-size:11px;color:var(--text3);margin-top:2px">'+pctProj.toFixed(0)+'% da meta · baseado na média de '+fmtCur(mediadiaria)+'/dia × '+diasAbertosMes+' dias abertos</div>'
+      +'<div style="font-size:18px;font-weight:700;color:'+(projMeta>=meta?'var(--green)':'var(--yellow)')+'">'+fmtCur(projMeta)+'</div>'
+      +'<div style="font-size:11px;color:var(--text3);margin-top:2px">'+pctProj.toFixed(0)+'% da meta · baseado na média de '+fmtCur(mediaMeta)+'/dia × '+diasAbertosMes+' dias abertos'+fonteMeta+'</div>'
       +'</div>'
       +(faltam>0&&diasRestantes>0?
         '<div style="background:var(--yellow-dim);border:1px solid var(--yellow-border);border-radius:var(--r);padding:10px 14px">'
@@ -3677,12 +3688,12 @@ function renderAnalise(){
       msg:'O delivery aumentou muito o faturamento bruto, mas comissões de 25-30% das plataformas podem reduzir a margem real. Calcule o lucro líquido por canal.'});
   }
   // Meta
-  const diasRestantes2=msfDiasAbertosMes(m,diasPassados);
-  const faltam2=Math.max(meta-totalE,0);
+  const diasRestantes2=msfDiasAbertosMes(m,diasRefMeta);
+  const faltam2=Math.max(meta-realMeta,0);
   const necessarioPorDia=diasRestantes2>0?faltam2/diasRestantes2:0;
-  if(meta>0&&projecao<meta*0.8){
+  if(meta>0&&projMeta<meta*0.8){
     alertas.push({nivel:'yellow',icon:'ti-target',
-      titulo:'Projeção abaixo da meta ('+((projecao/meta)*100).toFixed(0)+'%)',
+      titulo:'Projeção abaixo da meta ('+((projMeta/meta)*100).toFixed(0)+'%)',
       msg:'Para atingir a meta de '+fmtCur(meta)+' ainda precisa de '+fmtCur(necessarioPorDia)+'/dia nos dias restantes.'});
   }
 
