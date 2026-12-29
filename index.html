@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- Deploy #369 - Dias abertos: lista MSF_FERIADOS_FECHADOS (comeca com 01/01/2027) entra em msfLojaAberta; projecao, break-even, necessario por dia e Meta Diaria de janeiro contam um dia a menos. Para novos feriados, acrescentar a data na lista. Sem mudanca em dados. Base: #368 2a2c5a7. -->
 <!-- Deploy #368 - Cartoes: card Folga no teto conta o teto inteiro dos cartoes com fatura paga (ciclo novo); antes mostrava R$ 0,00 em vermelho quando todas as faturas estavam pagas. Sem mudanca em dados. Base: #367 7d91ac9. -->
 <!-- Deploy #367 - Cartoes: teto de compras de R$ 2.000 por fatura (MSF_TETO_FATURA; menor entre 2.000 e o limite do cartao). Alerta vermelho acima do teto e amarelo a partir de 80%, texto do teto na coluna Utilizacao e card Folga no teto. So faturas nao pagas. Sem mudanca em dados. Base: #366 4af11ec. -->
 <!-- Deploy #366 - OFX: msfNum ignora R$, espacos e outros simbolos antes de ler o valor (desde 21/12/2026 o Santander manda TRNAMT como R$ 40,90 e -R$ 1.234,56; o valor virava NaN, o Pix recebido ficava nulo e a Conciliacao travava em toLocaleString). Sem mudanca em dados. Base: #365 79091f7. -->
@@ -3522,7 +3523,8 @@ function loadMeta(){
 // Deploy #364 - Domingo fechado desde 13/12/2026 (regra central)
 window.MSF_DOM_FECHADO_DESDE="2026-12-13";
 function msfIso(dt){return dt.getFullYear()+"-"+String(dt.getMonth()+1).padStart(2,"0")+"-"+String(dt.getDate()).padStart(2,"0");}
-function msfLojaAberta(iso){var dt=new Date(iso+"T12:00:00");if(dt.getDay()===0&&iso>=window.MSF_DOM_FECHADO_DESDE)return false;return true;}
+window.MSF_FERIADOS_FECHADOS=["2027-01-01"]; /* #369 feriados com loja fechada (AAAA-MM-DD) */
+function msfLojaAberta(iso){if((window.MSF_FERIADOS_FECHADOS||[]).indexOf(iso)>=0)return false;var dt=new Date(iso+"T12:00:00");if(dt.getDay()===0&&iso>=window.MSF_DOM_FECHADO_DESDE)return false;return true;}
 function msfDiasAbertosMes(ym,depoisDoDia){var p=ym.split("-").map(Number);var n=new Date(p[0],p[1],0).getDate();var c=0;for(var d=(depoisDoDia||0)+1;d<=n;d++){if(msfLojaAberta(ym+"-"+String(d).padStart(2,"0")))c++;}return c;}
 function msfMetaRefFat(vm,chave,metaDia){
   if(vm==="semana"){var c=0;var dt=new Date(chave+"T12:00:00");for(var i=0;i<7;i++){if(msfLojaAberta(msfIso(dt)))c++;dt.setDate(dt.getDate()+1);}return metaDia*c;}
